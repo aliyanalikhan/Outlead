@@ -44,6 +44,8 @@ These gate the build. They are tracked here so the roadmap can depend on them.
 - [ ] **TEN-02**: The Explee API key is used only on the server and never appears in the browser, responses, logs or errors
 - [ ] **TEN-03**: No Explee branding, links or raw error text reaches customers (attachments and links go through Outlead)
 - [ ] **TEN-04**: Shared Explee rate limits are spread fairly so one customer can't block others
+- [ ] **TEN-05**: A customer must prove they own their domain (DNS TXT record or a verification email at that domain) before an outreach workspace is created for it
+- [ ] **TEN-06**: A customer's first campaign waits for owner approval before it can send; the owner approves or rejects it with a reason
 
 ### Lead Search & Enrichment
 
@@ -142,12 +144,83 @@ These gate the build. They are tracked here so the roadmap can depend on them.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| (filled by roadmap) | | |
+| GATE-01 | Phase 0 | Pending |
+| GATE-02 | Phase 0 | Pending |
+| GATE-03 | Phase 0 | Pending |
+| GATE-04 | Phase 0 | Pending |
+| GATE-05 | Phase 0 | Pending |
+| AUTH-01 | Phase 1 | Pending |
+| AUTH-02 | Phase 1 | Pending |
+| AUTH-03 | Phase 1 | Pending |
+| AUTH-04 | Phase 1 | Pending |
+| SUB-01 | Phase 3 | Pending |
+| SUB-02 | Phase 2 | Pending |
+| SUB-03 | Phase 3 | Pending |
+| WAL-01 | Phase 2 | Pending |
+| WAL-02 | Phase 3 | Pending |
+| WAL-03 | Phase 2 | Pending |
+| WAL-04 | Phase 2 | Pending |
+| WAL-05 | Phase 3 | Pending |
+| WAL-06 | Phase 2 | Pending |
+| WAL-07 | Phase 2 | Pending |
+| TEN-01 | Phase 2 | Pending |
+| TEN-02 | Phase 2 | Pending |
+| TEN-03 | Phase 2 | Pending |
+| TEN-04 | Phase 2 | Pending |
+| LEAD-01 | Phase 3 | Pending |
+| LEAD-02 | Phase 3 | Pending |
+| LEAD-03 | Phase 3 | Pending |
+| LEAD-04 | Phase 3 | Pending |
+| LEAD-05 | Phase 3 | Pending |
+| LEAD-06 | Phase 3 | Pending |
+| LEAD-07 | Phase 3 | Pending |
+| LEAD-08 | Phase 3 | Pending |
+| LIST-01 | Phase 3 | Pending |
+| LIST-02 | Phase 3 | Pending |
+| LIST-03 | Phase 3 | Pending |
+| LIST-04 | Phase 4 | Pending |
+| CAMP-01 | Phase 4 | Pending |
+| CAMP-02 | Phase 4 | Pending |
+| CAMP-03 | Phase 4 | Pending |
+| CAMP-04 | Phase 4 | Pending |
+| CAMP-05 | Phase 4 | Pending |
+| CAMP-06 | Phase 4 | Pending |
+| CAMP-07 | Phase 4 | Pending |
+| CAMP-08 | Phase 4 | Pending |
+| CAMP-09 | Phase 4 | Pending |
+| CAMP-10 | Phase 4 | Pending |
+| CAMP-11 | Phase 4 | Pending |
+| SPEND-01 | Phase 2 | Pending |
+| SPEND-02 | Phase 2 | Pending |
+| SPEND-03 | Phase 2 | Pending |
+| INBX-01 | Phase 4 | Pending |
+| INBX-02 | Phase 4 | Pending |
+| INBX-03 | Phase 4 | Pending |
+| INBX-04 | Phase 4 | Pending |
+| INBX-05 | Phase 4 | Pending |
+| INBX-06 | Phase 4 | Pending |
+| INBX-07 | Phase 4 | Pending |
+| INBX-08 | Phase 4 | Pending |
+| COMP-01 | Phase 4 | Pending |
+| TEN-05 | Phase 4 | Pending |
+| TEN-06 | Phase 4 | Pending |
+| COMP-02 | Phase 5 | Pending |
+| COMP-03 | Phase 1 | Pending |
+| ANLY-01 | Phase 5 | Pending |
+| ANLY-02 | Phase 5 | Pending |
+| ANLY-03 | Phase 5 | Pending |
+| ANLY-04 | Phase 5 | Pending |
+| ADM-01 | Phase 5 | Pending |
+| ADM-02 | Phase 5 | Pending |
+| ADM-03 | Phase 5 | Pending |
+| ADM-04 | Phase 5 | Pending |
+| ADM-05 | Phase 5 | Pending |
 
 **Coverage:**
-- v1 requirements: 64 (plus 5 owner prerequisites)
-- Mapped to phases: 0 (pending roadmap)
+- v1 requirements: 66 total (plus 5 owner prerequisites)
+- Mapped to phases: 66/66 v1 requirements; 5/5 prerequisites mapped to Phase 0 (owner gate)
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-11-30*
-*Last updated: 2026-11-30 after initial definition*
+*Last updated: 2026-11-30 after roadmap approval (added TEN-05, TEN-06 abuse protection)*

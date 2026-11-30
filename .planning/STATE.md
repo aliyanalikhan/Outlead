@@ -1,0 +1,85 @@
+---
+gsd_state_version: '1.0'
+status: planning
+progress:
+  total_phases: 5
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
+---
+
+# Project State
+
+## Project Reference
+
+See: .planning/PROJECT.md (updated 2026-11-30)
+
+**Core value:** A paying customer can go from "enter my domain" to an AI campaign sending emails and replies landing in their inbox, with every action billed correctly against their own wallet and never against another customer.
+**Current focus:** Phase 1 - Platform Foundation (Phase 0 owner gate open in parallel)
+
+## Current Position
+
+Phase: 1 of 5 (Platform Foundation)
+Plan: 0 of TBD in current phase
+Status: Ready to plan
+Last activity: 2026-11-30 - Roadmap created (Phase 0 owner gate + 5 build phases, horizontal layers, coarse)
+
+Progress: [░░░░░░░░░░] 0%
+
+## Performance Metrics
+
+**Velocity:**
+- Total plans completed: 0
+- Average duration: -
+- Total execution time: 0 hours
+
+**By Phase:**
+
+| Phase | Plans | Total | Avg/Plan |
+|-------|-------|-------|----------|
+| - | - | - | - |
+
+**Recent Trend:**
+- Last 5 plans: -
+- Trend: -
+
+*Updated after each plan completion*
+
+## Accumulated Context
+
+### Decisions
+
+Decisions are logged in PROJECT.md Key Decisions table.
+Recent decisions affecting current work:
+
+- [Roadmap]: Horizontal layers at coarse granularity: foundation, then server domain layer, then customer UI (two slices), then admin/analytics/hardening
+- [Roadmap]: The GATE-01..05 owner prerequisites form Phase 0, a sentinel phase with no code
+- [Roadmap]: No customer-facing campaign approve/start before the Phase 2 wallet reservation and spend governor are verified live; the campaign UI arrives in Phase 4
+- [Research]: Better Auth (not Supabase Auth); Supabase used only as plain Postgres via Drizzle; the outreach spend lever is the project daily_budget_usd (not monthly-cap, which has a $500 minimum)
+
+### Pending Todos
+
+None yet.
+
+### Blockers/Concerns
+
+- [Phase 0]: GATE-04 (Vercel/Supabase Pro) and GATE-05 (key rotation) are needed before Phase 1 deploys; GATE-01 (Paddle), GATE-02 (Explee resale) and GATE-03 (Explee Standard + card + payment) must close before Phase 2 starts
+- [Phase 2]: Research flag: Paddle credit packs, webhooks and refunds; ledger schema; how strictly Explee enforces the daily budget, how fresh billing/usage is, and what budget a new project starts with (needs live negative tests)
+- [Phase 3]: WAL-05 auto top-up depends on Paddle charging a saved card for a one-time pack; confirm during planning
+- [Phase 4]: Research flag: whether Explee rejects a person_id that isn't in the campaign; webhook availability on the bought plan; CAMP-10 sender name needs the Standard plan
+- [Abuse]: One abusive tenant can get the shared Explee org banned. Research suggests domain verification and manual approval of each customer's first campaign; neither is a v1 requirement yet
+
+## Deferred Items
+
+Items acknowledged and carried forward from previous milestone close:
+
+| Category | Item | Status | Deferred At |
+|----------|------|--------|-------------|
+| *(none)* | | | |
+
+## Session Continuity
+
+Last session: 2026-11-30
+Stopped at: Roadmap and state initialized; next step is /gsd-plan-phase 1
+Resume file: None
