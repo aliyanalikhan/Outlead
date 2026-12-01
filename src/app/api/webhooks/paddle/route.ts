@@ -1,8 +1,11 @@
+import { waitUntil } from "@vercel/functions";
 import { handlePaddleEvent } from "@/server/billing/events";
 import { paddleServer } from "@/server/billing/paddle";
+import { pushForAccount } from "@/server/outreach/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60; // the budget push after the response may wait on the provider
 
 // Handled inside the request, not by the cron job: any non-2xx makes Paddle retry.
 export async function POST(request: Request) {
@@ -24,6 +27,8 @@ export async function POST(request: Request) {
     console.warn("Paddle webhook rejected: wrong signing secret, or this server's clock is over 5 s off");
     return new Response("Invalid signature", { status: 401 });
   }
-  await handlePaddleEvent(event, rawBody); // a throw answers 500
+  const accountId = await handlePaddleEvent(event, rawBody); // a throw answers 500
+  // The provider is called after the money is committed and without delaying Paddle's answer.
+  if (accountId) waitUntil(pushForAccount(accountId));
   return Response.json({ received: true });
 }

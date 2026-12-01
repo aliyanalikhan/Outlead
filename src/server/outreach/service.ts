@@ -2,18 +2,15 @@ import "server-only";
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, expleeProjects, outreachSpend, walletLedger, wallets } from "@/db/schema";
-import { customerMicros, InsufficientCredits, priceOf } from "@/server/billing/charge";
+import { InsufficientCredits, priceOf } from "@/server/billing/charge";
+import { HOLD_DAYS, lockWallet, priced, releaseAt } from "@/server/billing/rebalance";
 import { explee, ProviderError } from "@/server/explee/client";
 
 /** A refusal with a message that is safe to show the customer. */
 export class OutreachError extends Error {}
 
-// Spend happens upstream between syncs, so this many days of budget stay reserved.
-// shortcut: 3 days survives one missed daily cron; sync hourly (Vercel Pro) and this can drop to 2.
-export const HOLD_DAYS = 3;
 const MAX_BUDGET_USD = 1000; // the provider's range
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Project = typeof expleeProjects.$inferSelect;
 type UpstreamProject = {
   id: number;
@@ -22,16 +19,10 @@ type UpstreamProject = {
 };
 type UsageDay = { date: string; projects: { project_id: string; spend_usd: number }[] };
 
-/** Customer price of upstream dollars. */
-const priced = (usd: number, markupBps: number) => customerMicros(usd * 100, markupBps);
 const markup = async () => (await priceOf("email_send")).markupBps;
 
 /** What a stored budget costs the customer per day. */
 export const dailyPriceMicros = async (usd: number) => priced(usd, await markup());
-
-/** Spend of a lowered budget can arrive until its UTC day is over; one hour of slack for late counters. */
-const releaseAt = (loweredAt: Date) =>
-  Date.UTC(loweredAt.getUTCFullYear(), loweredAt.getUTCMonth(), loweredAt.getUTCDate() + 1, 1);
 
 /** The account's project. Every upstream id comes from here, never from the client. */
 export async function projectFor(accountId: string): Promise<Project | undefined> {
@@ -39,14 +30,91 @@ export async function projectFor(accountId: string): Promise<Project | undefined
   return rows.find((p) => p.status !== "failed") ?? rows[0];
 }
 
-const lockWallet = async (tx: Tx, accountId: string) => {
-  const [wallet] = await tx.select().from(wallets).where(eq(wallets.accountId, accountId)).for("update");
-  const [account] = await tx.select().from(accounts).where(eq(accounts.id, accountId));
-  return { wallet, active: account.status === "active" };
-};
-
 const patchBudget = (upstreamId: number, usd: number) =>
   explee(`/autogtm/projects/${upstreamId}/budget`, { daily_budget_usd: usd }, "PATCH");
+
+/** The one writer of a confirmed or observed provider budget. Returns the budget now wanted. */
+async function recordUpstream(projectId: string, accountId: string, usd: number, now: Date) {
+  return db.transaction(async (tx) => {
+    await lockWallet(tx, accountId);
+    const [row] = await tx
+      .update(expleeProjects)
+      .set({
+        upstreamBudgetUsd: usd,
+        // Reads the old row: a lower value, or a first one over reserved credit, starts the release clock.
+        budgetLoweredAt: sql`case when ${expleeProjects.upstreamBudgetUsd} > ${usd}
+          or (${expleeProjects.upstreamBudgetUsd} is null and ${expleeProjects.holdMicros} > 0)
+          then ${now.toISOString()}::timestamptz else ${expleeProjects.budgetLoweredAt} end`,
+      })
+      .where(eq(expleeProjects.id, projectId))
+      .returning({ wanted: expleeProjects.dailyBudgetUsd });
+    return row.wanted;
+  });
+}
+
+/**
+ * Sends the budget in effect until what was sent is still what is wanted, so a stale request is
+ * always followed by a fresh one. A budget that keeps changing is left to the next sync.
+ */
+export async function pushProject(projectId: string, now = new Date()) {
+  const [found] = await db.select().from(expleeProjects).where(eq(expleeProjects.id, projectId));
+  if (!found) return;
+  const { accountId } = found;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const sending = await db.transaction(async (tx) => {
+      await lockWallet(tx, accountId);
+      const [row] = await tx.select().from(expleeProjects).where(eq(expleeProjects.id, projectId));
+      if (!row?.expleeProjectId) return;
+      const usd = row.dailyBudgetUsd;
+      const previous = row.upstreamBudgetUsd;
+      // A raise may be live once the request leaves, so a concurrent lowering must keep its reservation.
+      const raised = previous !== null && usd > previous;
+      if (raised) {
+        await tx.update(expleeProjects).set({ upstreamBudgetUsd: usd }).where(eq(expleeProjects.id, projectId));
+      }
+      return { upstreamId: row.expleeProjectId, usd, previous, raised };
+    });
+    if (!sending) return;
+    const { upstreamId, usd, previous, raised } = sending;
+
+    try {
+      await patchBudget(upstreamId, usd);
+    } catch (error) {
+      // Only a certain refusal is taken back. A 429 can hit one of two identical pushes while the other lands.
+      if (raised && error instanceof ProviderError && !error.maybeCharged && error.status !== 429) {
+        await db.transaction(async (tx) => {
+          await lockWallet(tx, accountId);
+          await tx
+            .update(expleeProjects)
+            .set({ upstreamBudgetUsd: previous })
+            .where(and(eq(expleeProjects.id, projectId), eq(expleeProjects.upstreamBudgetUsd, usd)));
+        });
+      }
+      throw error;
+    }
+    if ((await recordUpstream(projectId, accountId, usd, now)) === usd) return;
+  }
+}
+
+/** Pushes after a money change. Never throws: the change is committed and the sync repairs a failed push. */
+export async function pushForAccount(accountId: string, now = new Date()) {
+  try {
+    const rows = await db
+      .select()
+      .from(expleeProjects)
+      .where(
+        and(
+          eq(expleeProjects.accountId, accountId),
+          eq(expleeProjects.status, "ready"),
+          isNotNull(expleeProjects.expleeProjectId),
+        ),
+      );
+    for (const row of rows) await pushProject(row.id, now);
+  } catch (error) {
+    console.error(`Budget push failed: account ${accountId}`, error instanceof Error ? error.message : error);
+  }
+}
 
 export async function createProject(accountId: string, domain: string) {
   const [account] = await db
@@ -122,8 +190,8 @@ export async function setDailyBudget(accountId: string, dollars: number, now = n
       .update(expleeProjects)
       .set({
         dailyBudgetUsd: usd,
+        chosenBudgetUsd: usd,
         holdMicros: hold,
-        stoppedForCredit: false,
         ...(lower && { budgetLoweredAt: now }),
       })
       .where(eq(expleeProjects.id, row.id));
@@ -137,7 +205,7 @@ export async function setDailyBudget(accountId: string, dollars: number, now = n
     if (error instanceof ProviderError && !error.maybeCharged) {
       await db
         .update(expleeProjects)
-        .set({ dailyBudgetUsd: project.dailyBudgetUsd })
+        .set({ dailyBudgetUsd: project.dailyBudgetUsd, chosenBudgetUsd: project.chosenBudgetUsd })
         .where(and(eq(expleeProjects.id, project.id), eq(expleeProjects.dailyBudgetUsd, usd)));
     }
     throw error;
@@ -195,11 +263,9 @@ async function settle(projectId: string, accountId: string, usage: UsageDay[], b
     const target = (usd: number) => HOLD_DAYS * priced(usd, bps);
     let budget = project.dailyBudgetUsd;
     let loweredAt = project.budgetLoweredAt;
-    let stopped = project.stoppedForCredit;
     let left = Math.max(project.holdMicros - take, 0);
     if (budget > 0 && (!active || free < target(budget))) {
       left = Math.max(left, target(budget));
-      stopped = active;
       budget = 0;
       loweredAt = now;
     }
@@ -212,7 +278,7 @@ async function settle(projectId: string, accountId: string, usage: UsageDay[], b
       .where(eq(wallets.accountId, accountId));
     await tx
       .update(expleeProjects)
-      .set({ dailyBudgetUsd: budget, holdMicros: hold, budgetLoweredAt: loweredAt, stoppedForCredit: stopped })
+      .set({ dailyBudgetUsd: budget, holdMicros: hold, budgetLoweredAt: loweredAt })
       .where(eq(expleeProjects.id, projectId));
   });
 }

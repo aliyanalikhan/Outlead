@@ -71,6 +71,20 @@
       "when": 1796121821503,
       "tag": "0009_outreach",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796128653607,
+      "tag": "0010_server_domain",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796128659664,
+      "tag": "0011_drop_stopped_for_credit",
+      "breakpoints": true
     }
   ]
 }

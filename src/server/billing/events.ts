@@ -11,8 +11,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { customers, subscriptions, webhookEvents } from "@/db/schema";
 import { applyAdjustment, creditPurchase } from "./credits";
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+import type { Tx } from "./rebalance";
 
 /** A row that only holds the ID, so later data can arrive in any order. */
 const ensureCustomer = (tx: Tx, customerId: string) =>
@@ -59,10 +58,11 @@ async function saveSubscription(tx: Tx, data: SubscriptionNotification, occurred
 
 async function completeTransaction(tx: Tx, data: TransactionNotification) {
   if (data.customerId) await ensureCustomer(tx, data.customerId);
-  await creditPurchase(tx, data);
+  return creditPurchase(tx, data);
 }
 
-async function route(tx: Tx, event: EventEntity) {
+/** Returns the account that was credited, if any. */
+async function route(tx: Tx, event: EventEntity): Promise<string | void> {
   switch (event.eventType) {
     case EventName.CustomerCreated:
     case EventName.CustomerUpdated:
@@ -83,15 +83,15 @@ async function route(tx: Tx, event: EventEntity) {
 
 /**
  * Applies a verified event once. The inbox row and the changes commit together, so a failure
- * leaves nothing behind and Paddle's retry starts clean.
+ * leaves nothing behind and Paddle's retry starts clean. Returns the credited account's id.
  */
 export async function handlePaddleEvent(event: EventEntity, rawBody: string) {
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [fresh] = await tx
       .insert(webhookEvents)
       .values({ provider: "paddle", eventId: event.eventId, rawBody, processedAt: sql`now()` })
       .onConflictDoNothing({ target: [webhookEvents.provider, webhookEvents.eventId] })
       .returning({ id: webhookEvents.id });
-    if (fresh) await route(tx, event);
+    if (fresh) return route(tx, event);
   });
 }

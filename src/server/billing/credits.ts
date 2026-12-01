@@ -3,18 +3,10 @@ import type { AdjustmentNotification, TransactionNotification } from "@paddle/pa
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PACKS } from "@/content/pricing";
-import { db } from "@/db";
 import { accounts, walletLedger, wallets } from "@/db/schema";
+import { lockWallet, rebalance, type Tx } from "./rebalance";
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const REF = "paddle_transaction";
-
-/** Locks the wallet so changes to one account happen one at a time. */
-async function lockWallet(tx: Tx, accountId: string) {
-  await tx.insert(wallets).values({ accountId }).onConflictDoNothing();
-  const [wallet] = await tx.select().from(wallets).where(eq(wallets.accountId, accountId)).for("update");
-  return wallet;
-}
 
 /** Writes the ledger row and moves the balance with it. A repeated key changes nothing. */
 async function post(tx: Tx, entry: typeof walletLedger.$inferInsert) {
@@ -30,7 +22,7 @@ async function post(tx: Tx, entry: typeof walletLedger.$inferInsert) {
     .where(eq(wallets.accountId, entry.accountId));
 }
 
-/** Grants the credit for a completed purchase, once per transaction. */
+/** Grants the credit for a completed purchase, once per transaction. Returns the account credited. */
 export async function creditPurchase(tx: Tx, data: TransactionNotification) {
   // Only prices listed in our own code grant credit.
   const micros = data.items.reduce((sum, item) => {
@@ -58,6 +50,9 @@ export async function creditPurchase(tx: Tx, data: TransactionNotification) {
     createdBy: "paddle",
     paidMinor: Number(data.details?.totals?.total ?? 0),
   });
+  // Same transaction: debt and the campaign reservation take the credit before a search can.
+  await rebalance(tx, account.id);
+  return account.id;
 }
 
 /** Takes credit back for approved refunds and chargebacks, and restores reversed chargebacks. */
@@ -81,7 +76,7 @@ export async function applyAdjustment(tx: Tx, data: AdjustmentNotification) {
     throw new Error(`Adjustment ${data.id}: purchase ${data.transactionId} is not recorded yet`);
   }
 
-  const wallet = await lockWallet(tx, topup.accountId);
+  const { wallet } = await lockWallet(tx, topup.accountId);
   const key = `paddle:adjustment:${data.id}`;
   const [done] = await tx.select().from(walletLedger).where(eq(walletLedger.idempotencyKey, key));
   if (done) return;

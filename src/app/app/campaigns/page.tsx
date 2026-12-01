@@ -8,10 +8,10 @@ import { Badge } from "@/components/ui/badge";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
 import { wallets } from "@/db/schema";
+import { HOLD_DAYS } from "@/server/billing/rebalance";
 import { hit } from "@/server/rate-limit";
 import {
   dailyPriceMicros,
-  HOLD_DAYS,
   listCampaigns,
   projectFor,
   syncOutreach,
@@ -86,8 +86,8 @@ export default async function CampaignsPage() {
           <h2 id="budget-title" className="text-base font-semibold">
             Email budget
           </h2>
-          {project.stoppedForCredit && (
-            <FormAlert message="Sending stopped because your credit no longer covers your daily budget. Top up, then set the budget again." />
+          {project.dailyBudgetUsd < project.chosenBudgetUsd && (
+            <FormAlert message="Sending is paused or lowered because your credit no longer covers your daily budget. It goes back up automatically after a top-up." />
           )}
           <dl className="grid gap-4 sm:grid-cols-3">
             {[

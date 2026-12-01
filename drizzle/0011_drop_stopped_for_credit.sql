@@ -1,0 +1,1 @@
+ALTER TABLE "explee_projects" DROP COLUMN "stopped_for_credit";
