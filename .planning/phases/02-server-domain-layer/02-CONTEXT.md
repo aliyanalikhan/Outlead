@@ -54,6 +54,22 @@ Requirements: TEN-01..04, WAL-01, WAL-03, WAL-04, WAL-06, WAL-07, SPEND-01..03, 
 
 </decisions>
 
+<decisions>
+## Decisions Added After Research (2026-12-01)
+
+Answers to the open questions in `02-RESEARCH.md`. Locked.
+
+- **D-17:** A Paddle **chargeback warning** is treated like a chargeback (D-13): suspend, stop sending, take back that purchase's credit.
+- **D-18:** A hold whose charge outcome is **unclear** is released automatically after **24 hours** and recorded for the owner, who absorbs any provider cost.
+- **D-19:** Refunds and chargebacks take reserved credit back **immediately**; spend reported later is recorded as an absorbed overrun (D-16).
+- **D-20:** Restoring a suspended account **resumes sending**: the chosen daily budget returns if credit covers it (as in D-02), and the script says so.
+- **D-21:** The provider's **AI auto-reply setting is left as it is**. Outlead does not force it off.
+
+### Claude's Discretion
+- Gateway breadth (research open question 6): the research recommends thin guarded functions now for the resource families that have provider ids; lists and tasks arrive in Phase 3.
+
+</decisions>
+
 <canonical_refs>
 ## Canonical References
 
