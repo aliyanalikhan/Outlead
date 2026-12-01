@@ -72,8 +72,8 @@ function linkMessage(
 
 export function verifyEmailMessage(user: Recipient, url: string) {
   const firstName = user.name?.trim().split(/\s+/)[0] || "there";
-  // A name containing a URL must not become the first link in the email.
-  const safeName = /:\/\/|www\./i.test(firstName) ? "there" : firstName;
+  // Anyone can sign up with another person's address, and mail apps turn "evil.com" into a link.
+  const safeName = /:\/\/|www\.|[^.\s]\.\p{L}{2,}/iu.test(firstName) ? "there" : firstName;
   return linkMessage(
     user,
     {
