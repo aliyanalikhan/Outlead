@@ -21,7 +21,14 @@ export const uniqueEmail = (prefix: string) =>
 
 export const strongPassword = () => `Aa1!${randomBytes(18).toString("base64url")}`;
 
-export type Mail = { to: string; subject: string; html: string; text: string; sentAt: string };
+export type Mail = {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  replyTo?: string;
+  sentAt: string;
+};
 
 const mailDir = () => path.join(".mail", process.env.E2E_DB!);
 
