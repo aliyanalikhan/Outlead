@@ -1,4 +1,5 @@
 // Applies drizzle/ migrations. `--create` makes the target database first if it is missing.
+// `--print-target` only shows the host and database name.
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client, Pool } from "pg";
@@ -23,6 +24,7 @@ async function main() {
   if (!connectionString) throw new Error("DATABASE_URL_UNPOOLED or DATABASE_URL must be set");
   const url = new URL(connectionString);
   console.log(`Migrating ${url.hostname}:${url.port || 5432}${url.pathname}`);
+  if (process.argv.includes("--print-target")) return; // stop point: nothing has connected yet
   if (process.argv.includes("--create")) await createIfMissing(url);
   const pool = new Pool({ connectionString });
   try {
