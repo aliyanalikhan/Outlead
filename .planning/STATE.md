@@ -73,6 +73,8 @@ None yet.
 
 ### Blockers/Concerns
 
+- [Phase 1, 2026-12-01]: Owner chose Vercel Hobby (free) for now: private preview only, cron daily in vercel.json. Plans 01-06 and 01-07 (production) are deferred. Before any paying customer: Vercel Pro (Hobby is non-commercial), cron back to every minute, paid Neon, Resend.
+
 - [Phase 0]: GATE-04 (Vercel Pro / paid Neon) and GATE-05 (key rotation) are needed before Phase 1 deploys; GATE-01 (Paddle), GATE-02 (Explee resale) and GATE-03 (Explee Standard + card + payment) must close before Phase 2 starts
 - [Phase 2]: Research flag: Paddle credit packs, webhooks and refunds; ledger schema; how strictly Explee enforces the daily budget, how fresh billing/usage is, and what budget a new project starts with (needs live negative tests)
 - [Phase 3]: WAL-05 auto top-up depends on Paddle charging a saved card for a one-time pack; confirm during planning

@@ -1,0 +1,12 @@
+# Never upload secrets, local test output or planning notes.
+.env*
+!.env.example
+.vercel
+.next
+node_modules
+.mail
+test-results
+playwright-report
+.planning
+.claude
+test
