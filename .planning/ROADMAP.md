@@ -87,7 +87,31 @@ Plans:
   4. Features stay locked unless the subscription is active. Every Explee project is provisioned with daily budget 0 and auto-manage OFF, and a drift sweep turns auto-manage back off. The governor runs every 5 minutes and inline on top-up, cancel and start. It keeps each project's daily budget at or below what the customer's credits cover, drops it to 0 when credits run out or the subscription goes past_due or cancelled, and restores it after a top-up. All of this is verified with live negative tests on the real Explee account
   5. Spend captured from Explee billing/usage during the day settles each customer's held credits, and a nightly job over a 7-day window records the drift between Outlead charges and Explee cost per customer
 
-**Plans**: TBD
+**Plans:** 8 plans in 5 waves (02-CONTEXT.md decisions D-01 to D-21 override the criteria above where they differ)
+
+Plans:
+**Wave 1**
+
+- [ ] 02-01-PLAN.md — Wave 1: commit the base, tracer (top-up restores the chosen budget), [BLOCKING] schema migration
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 02-02-PLAN.md — Wave 2: spend governor (shrink, restore, overrun record, race fixes) and auto-manage switch
+- [ ] 02-03-PLAN.md — Wave 2: refunds, chargebacks and debt; durable holds for paid data calls
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 02-04-PLAN.md — Wave 3: low-credit email, daily reconciliation, cron wiring
+- [ ] 02-05-PLAN.md — Wave 3: tenant gateway, cross-tenant and leak tests, CI workflow
+- [ ] 02-06-PLAN.md — Wave 3: owner suspend/restore script, view-only UI, free live-check script
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 02-07-PLAN.md — Wave 4: fair sharing of provider limits and flood load test
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 02-08-PLAN.md — Wave 5: full verification, owner-run free live checks and Paddle sandbox (paid live tests deferred)
 
 ### Phase 3: Customer Billing & Lead Data UI
 
@@ -147,7 +171,7 @@ Phase 0 (owner gate) runs before or alongside Phase 1. Build phases run in numer
 |-------|----------------|--------|-----------|
 | 0. Business Approvals & Accounts | n/a (owner) | Not started | - |
 | 1. Platform Foundation | 5/7 | In Progress|  |
-| 2. Server Domain Layer | 0/TBD | Not started | - |
+| 2. Server Domain Layer | 0/8 | Not started | - |
 | 3. Customer Billing & Lead Data UI | 0/TBD | Not started | - |
 | 4. Customer Outreach & Inbox UI | 0/TBD | Not started | - |
 | 5. Admin, Analytics & Hardening | 0/TBD | Not started | - |
