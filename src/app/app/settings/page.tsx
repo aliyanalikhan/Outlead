@@ -21,13 +21,13 @@ export default async function SettingsPage() {
         <dl className="flex flex-col gap-4">
           {rows.map(([label, value]) => (
             <div key={label}>
-              <dt className="text-sm font-semibold text-[#71717A]">{label}</dt>
+              <dt className="text-sm font-semibold text-muted-foreground">{label}</dt>
               <dd className="text-base break-words">{value}</dd>
             </div>
           ))}
         </dl>
       </div>
-      <p className="mt-2 text-sm text-[#71717A]">Editing your profile is coming soon.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Editing your profile is coming soon.</p>
     </>
   );
 }

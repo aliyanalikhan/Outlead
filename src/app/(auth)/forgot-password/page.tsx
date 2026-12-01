@@ -51,7 +51,7 @@ export default function ForgotPasswordPage() {
         icon={MailCheck}
         footer={<AuthLink href="/login">Back to log in</AuthLink>}
       >
-        <p className="text-base text-[#52525B]">
+        <p className="text-base text-muted-foreground">
           If an account exists for{" "}
           <strong className="font-semibold break-all text-foreground">{sentTo}</strong>, you&apos;ll get a
           reset link in a minute. The link expires in 1 hour.

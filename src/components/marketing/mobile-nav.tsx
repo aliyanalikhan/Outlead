@@ -22,7 +22,7 @@ export function MobileNav() {
               key={link.href}
               href={link.href}
               onClick={() => setOpen(false)}
-              className="rounded-lg px-3 py-3 text-base hover:bg-zinc-100"
+              className="rounded-lg px-3 py-3 text-base hover:bg-muted"
             >
               {link.label}
             </a>

@@ -34,14 +34,20 @@ export default async function BillingPage({
           <FormAlert message="We couldn't open the billing portal. Please try again in a moment." />
         )}
         <div>
-          <p className="text-sm font-semibold tracking-wide text-[#71717A] uppercase">Balance</p>
+          <p className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">Balance</p>
           <p className="text-2xl leading-[30px] font-semibold">
             {usd.format((wallet.balanceMicros - wallet.heldMicros) / 1_000_000)}
           </p>
+          {wallet.heldMicros > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {usd.format(wallet.heldMicros / 1_000_000)} more is reserved for campaigns and requests in
+              progress.
+            </p>
+          )}
         </div>
         <div>
           <h2 className="text-base font-semibold">Prepaid</h2>
-          <p className="text-sm text-[#52525B]">
+          <p className="text-sm text-muted-foreground">
             Top up when you need to. Credits are non-refundable once purchased.
           </p>
         </div>

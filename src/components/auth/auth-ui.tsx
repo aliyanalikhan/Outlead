@@ -45,18 +45,18 @@ export function AuthCard({
             <span
               className={cn(
                 "mx-auto mb-2 flex size-12 items-center justify-center rounded-full",
-                tone === "accent" ? "bg-[#ECFDF5] text-primary" : "bg-[#F4F4F5] text-[#71717A]",
+                tone === "accent" ? "bg-sidebar-accent text-primary" : "bg-muted text-muted-foreground",
               )}
             >
               <Icon className="size-6" aria-hidden />
             </span>
           )}
           <h1 className="text-2xl leading-[30px] font-semibold">{title}</h1>
-          {subtitle && <p className="text-sm text-[#52525B]">{subtitle}</p>}
+          {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
         </div>
         {children}
       </div>
-      {footer && <p className="text-center text-sm text-[#52525B]">{footer}</p>}
+      {footer && <p className="text-center text-sm text-muted-foreground">{footer}</p>}
     </div>
   );
 }
@@ -67,7 +67,7 @@ export function FormAlert({ message, neutral = false }: { message: string; neutr
     <Alert
       role={neutral ? "status" : "alert"}
       variant={neutral ? "default" : "destructive"}
-      className={neutral ? undefined : "border-[#FECACA] bg-[#FEF2F2]"}
+      className={neutral ? undefined : "border-destructive/40 bg-destructive/10"}
     >
       {neutral ? <Info aria-hidden /> : <CircleAlert aria-hidden />}
       <AlertDescription className={neutral ? undefined : "text-destructive"}>{message}</AlertDescription>
@@ -114,7 +114,7 @@ export function Field({
           </p>
         ) : (
           helper && (
-            <p id={`${id}-helper`} className="text-sm text-[#71717A]">
+            <p id={`${id}-helper`} className="text-sm text-muted-foreground">
               {helper}
             </p>
           )

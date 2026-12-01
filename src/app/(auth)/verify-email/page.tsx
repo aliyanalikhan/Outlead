@@ -55,7 +55,7 @@ export default function VerifyEmailPage({
       }
     >
       <FormAlert message={error} />
-      <p className="text-base text-[#52525B]">
+      <p className="text-base text-muted-foreground">
         We sent a verification link to{" "}
         {email ? <strong className="font-semibold break-all text-foreground">{email}</strong> : "your email address"}
         . Click it to activate your account. It can take a minute to arrive; check spam if you

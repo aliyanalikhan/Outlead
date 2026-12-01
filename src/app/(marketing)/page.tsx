@@ -97,13 +97,13 @@ export default function LandingPage() {
     <>
       <section className={SECTION}>
         <div className={`${CONTAINER} flex flex-col items-center text-center`}>
-          <p className="mb-4 rounded-full bg-[#ECFDF5] px-3 py-1 text-sm font-semibold text-primary">
+          <p className="mb-4 rounded-full bg-sidebar-accent px-3 py-1 text-sm font-semibold text-primary">
             AI outbound for B2B teams
           </p>
           <h1 className="max-w-[768px] text-[40px] leading-[44px] font-semibold tracking-[-0.02em]">
             Turn your website into booked meetings
           </h1>
-          <p className="mt-4 max-w-[560px] text-base text-zinc-600">
+          <p className="mt-4 max-w-[560px] text-base text-muted-foreground">
             Outlead learns what you sell, finds the decision makers who should buy it, and writes a personal
             cold email to each one. You just handle the replies.
           </p>
@@ -121,17 +121,17 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section id="how" className={`${SECTION} bg-[#FAFAFA]`}>
+      <section id="how" className={`${SECTION} bg-sidebar`}>
         <div className={CONTAINER}>
           <Heading eyebrow="How it works" title="From domain to meetings in three steps" />
           <ol className="grid gap-6 md:grid-cols-3">
             {STEPS.map(([title, body], i) => (
               <li key={title} className="rounded-[12px] border bg-card p-6">
-                <span className="mb-4 flex size-8 items-center justify-center rounded-full bg-[#ECFDF5] text-sm font-semibold text-primary">
+                <span className="mb-4 flex size-8 items-center justify-center rounded-full bg-sidebar-accent text-sm font-semibold text-primary">
                   {i + 1}
                 </span>
                 <h3 className="mb-2 text-base font-semibold">{title}</h3>
-                <p className="text-base text-zinc-600">{body}</p>
+                <p className="text-base text-muted-foreground">{body}</p>
               </li>
             ))}
           </ol>
@@ -144,23 +144,23 @@ export default function LandingPage() {
           <ul className="grid gap-6 md:grid-cols-2">
             {FEATURES.map(({ icon: Icon, title, body }) => (
               <li key={title} className="rounded-[12px] border bg-card p-6">
-                <span className="mb-4 flex size-10 items-center justify-center rounded-lg bg-[#ECFDF5] text-primary">
+                <span className="mb-4 flex size-10 items-center justify-center rounded-lg bg-sidebar-accent text-primary">
                   <Icon className="size-5" aria-hidden />
                 </span>
                 <h3 className="mb-2 text-base font-semibold">{title}</h3>
-                <p className="text-base text-zinc-600">{body}</p>
+                <p className="text-base text-muted-foreground">{body}</p>
               </li>
             ))}
           </ul>
         </div>
       </section>
 
-      <section id="demo" className={`${SECTION} bg-[#FAFAFA]`}>
+      <section id="demo" className={`${SECTION} bg-sidebar`}>
         <div className={`${CONTAINER} flex flex-col gap-12 lg:flex-row lg:items-start`}>
           <div className="flex-1">
             <p className="mb-2 text-sm font-semibold text-primary">Book a demo</p>
             <h2 className="text-2xl leading-[30px] font-semibold">See Outlead work on your market</h2>
-            <p className="mt-2 max-w-[640px] text-base text-zinc-600">
+            <p className="mt-2 max-w-[640px] text-base text-muted-foreground">
               Tell us a little about your company. We&apos;ll show you the leads Outlead finds for you and the
               emails it would send.
             </p>
@@ -190,7 +190,7 @@ export default function LandingPage() {
             {FAQ.map(([question, answer]) => (
               <AccordionItem key={question} value={question}>
                 <AccordionTrigger className="text-base font-semibold">{question}</AccordionTrigger>
-                <AccordionContent className="text-base text-zinc-600">{answer}</AccordionContent>
+                <AccordionContent className="text-base text-muted-foreground">{answer}</AccordionContent>
               </AccordionItem>
             ))}
           </Accordion>
@@ -201,16 +201,16 @@ export default function LandingPage() {
         <div className={CONTAINER}>
           <div className="mb-12 flex flex-wrap items-center justify-center gap-3">
             <h2 className="text-2xl leading-[30px] font-semibold">What customers say</h2>
-            <span className="rounded-full bg-zinc-100 px-3 py-1 text-sm font-semibold text-zinc-600">
+            <span className="rounded-full bg-muted px-3 py-1 text-sm font-semibold text-muted-foreground">
               Coming soon
             </span>
           </div>
           <ul className="grid gap-6 lg:grid-cols-3">
             {[1, 2, 3].map((card) => (
-              <li key={card} className="rounded-[12px] border border-dashed border-[#D4D4D8] bg-[#FAFAFA] p-6">
-                <Quote className="mb-4 size-5 text-zinc-400" aria-hidden />
+              <li key={card} className="rounded-[12px] border border-dashed border-input bg-sidebar p-6">
+                <Quote className="mb-4 size-5 text-muted-foreground" aria-hidden />
                 <h3 className="mb-2 text-base font-semibold">Customer story coming soon</h3>
-                <p className="text-base text-zinc-600">
+                <p className="text-base text-muted-foreground">
                   We&apos;ll share real results here once customers agree to be featured.
                 </p>
               </li>
@@ -220,7 +220,7 @@ export default function LandingPage() {
             {[1, 2, 3, 4, 5].map((slot) => (
               <li
                 key={slot}
-                className="flex h-10 w-[120px] items-center justify-center rounded-lg border border-dashed border-zinc-300 text-sm text-[#71717A]"
+                className="flex h-10 w-[120px] items-center justify-center rounded-lg border border-dashed border-input text-sm text-muted-foreground"
               >
                 Logo
               </li>

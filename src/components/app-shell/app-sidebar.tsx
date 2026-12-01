@@ -36,13 +36,13 @@ export function AppSidebar({ name, email }: { name: string; email: string }) {
                 onClick={() => setOpenMobile(false)}
                 className={cn(
                   "flex h-9 items-center gap-2 rounded-lg px-3 text-sm",
-                  active ? "bg-[#ECFDF5] font-semibold text-primary" : "text-zinc-700 hover:bg-zinc-100",
+                  active ? "bg-sidebar-accent font-semibold text-primary" : "text-foreground hover:bg-muted",
                 )}
               >
                 <Icon className="size-4" aria-hidden />
                 {label}
                 {locked && (
-                  <Lock className="ml-auto size-3.5 text-zinc-400" role="img" aria-label="Locked" />
+                  <Lock className="ml-auto size-3.5 text-muted-foreground" role="img" aria-label="Locked" />
                 )}
               </Link>
             );

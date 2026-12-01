@@ -7,19 +7,24 @@ export class ProviderError extends Error {
   constructor(
     message: string,
     readonly maybeCharged: boolean,
+    readonly status?: number,
   ) {
     super(message);
   }
 }
 
 /** The only place that talks to Explee. The key never reaches the browser. */
-export async function explee<T>(path: string, body: unknown): Promise<T> {
+export async function explee<T>(
+  path: string,
+  body?: unknown,
+  method = body === undefined ? "GET" : "POST",
+): Promise<T> {
   const key = process.env.EXPLEE_API_KEY;
   if (!key) throw new ProviderError("EXPLEE_API_KEY is not set", false);
   let response: Response;
   try {
     response = await fetch(BASE + path, {
-      method: "POST",
+      method,
       headers: { "X-API-Key": key, "Content-Type": "application/json" },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(50_000),
@@ -28,7 +33,9 @@ export async function explee<T>(path: string, body: unknown): Promise<T> {
     throw new ProviderError(`${path}: ${error instanceof Error ? error.name : "network error"}`, true);
   }
   // A 4xx is a refused request. A 5xx may have done the work first.
-  if (!response.ok) throw new ProviderError(`${path}: ${response.status}`, response.status >= 500);
+  if (!response.ok) {
+    throw new ProviderError(`${path}: ${response.status}`, response.status >= 500, response.status);
+  }
   try {
     return (await response.json()) as T;
   } catch {

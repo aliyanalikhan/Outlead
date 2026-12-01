@@ -64,6 +64,13 @@
       "when": 1796116201887,
       "tag": "0008_price_all_services",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796121821503,
+      "tag": "0009_outreach",
+      "breakpoints": true
     }
   ]
 }

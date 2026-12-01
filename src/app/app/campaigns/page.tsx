@@ -1,0 +1,158 @@
+import { eq } from "drizzle-orm";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { PageTitle } from "@/components/app-shell/page-title";
+import { FormAlert, LINK } from "@/components/auth/auth-ui";
+import { AutoRefresh, BudgetForm, ProjectForm } from "@/components/outreach/forms";
+import { Badge } from "@/components/ui/badge";
+import { db } from "@/db";
+import { ensureAccount } from "@/db/ensure-account";
+import { wallets } from "@/db/schema";
+import { hit } from "@/server/rate-limit";
+import {
+  dailyPriceMicros,
+  HOLD_DAYS,
+  listCampaigns,
+  projectFor,
+  syncOutreach,
+} from "@/server/outreach/service";
+import { requireUser } from "@/server/session";
+import SectionPage from "../[section]/page";
+
+export const metadata: Metadata = { title: "Campaigns" };
+export const maxDuration = 60;
+
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const money = (micros: number) => usd.format(micros / 1_000_000);
+const STATUS: Record<string, string> = {
+  discovery: "Finding leads",
+  review: "Ready for review",
+  outreach: "Sending",
+  listening: "Not sending",
+  error: "Error",
+};
+const CARD = "rounded-[12px] border bg-card p-6";
+
+export default async function CampaignsPage() {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  // Visiting also charges new spend, at most a few times a minute.
+  if (await hit(`outreach-sync:${accountId}`, 4, 60)) {
+    await syncOutreach(accountId).catch((error) => console.error("Outreach sync failed:", error.message));
+  }
+  const project = await projectFor(accountId);
+  const [wallet] = await db.select().from(wallets).where(eq(wallets.accountId, accountId));
+  const available = wallet.balanceMicros - wallet.heldMicros;
+
+  if (!project || project.status === "failed") {
+    if (available <= 0) return <SectionPage params={Promise.resolve({ section: "campaigns" })} />;
+    return (
+      <>
+        <PageTitle>Campaigns</PageTitle>
+        <ProjectForm
+          notice={project && `We couldn't analyse ${project.domain}. Check the address and try again.`}
+        />
+      </>
+    );
+  }
+
+  if (project.status !== "ready") {
+    return (
+      <>
+        <PageTitle>{project.domain}</PageTitle>
+        {project.expleeProjectId ? (
+          <>
+            <FormAlert neutral message="Analysing your company. This usually takes one or two minutes." />
+            <AutoRefresh seconds={20} />
+          </>
+        ) : (
+          <FormAlert message="We couldn't confirm that your project was created. Please contact support." />
+        )}
+      </>
+    );
+  }
+
+  const campaigns = await listCampaigns(project).catch((error) => {
+    console.error("Campaign list failed:", error.message);
+    return null;
+  });
+  const daily = await dailyPriceMicros(project.dailyBudgetUsd);
+
+  return (
+    <>
+      <PageTitle>{project.domain}</PageTitle>
+      <div className="flex flex-col gap-6">
+        <section aria-labelledby="budget-title" className={`flex flex-col gap-4 ${CARD}`}>
+          <h2 id="budget-title" className="text-base font-semibold">
+            Email budget
+          </h2>
+          {project.stoppedForCredit && (
+            <FormAlert message="Sending stopped because your credit no longer covers your daily budget. Top up, then set the budget again." />
+          )}
+          <dl className="grid gap-4 sm:grid-cols-3">
+            {[
+              ["Per day, up to", money(daily)],
+              ["Available credit", money(available)],
+              ["Reserved for campaigns", money(project.holdMicros)],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-sm text-muted-foreground">{label}</dt>
+                <dd className="text-2xl font-semibold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-sm text-muted-foreground">
+            We reserve {HOLD_DAYS} days of budget from your credit and charge only for emails sent. The amount
+            you enter is rounded down to the nearest step we can send. Sending stops when your credit can no
+            longer cover the reservation.{" "}
+            <Link href="/app/billing" className={LINK}>
+              Top up
+            </Link>
+          </p>
+          <div className="max-w-[320px]">
+            {/* Rounded up, so saving the shown value keeps the same budget. */}
+            <BudgetForm current={Math.ceil(daily / 1_000_000)} />
+          </div>
+        </section>
+
+        <section aria-labelledby="campaigns-title" className={CARD}>
+          <h2 id="campaigns-title" className="mb-4 text-base font-semibold">
+            Campaigns
+          </h2>
+          {!campaigns ? (
+            <FormAlert message="We couldn't load your campaigns. Please refresh in a moment." />
+          ) : campaigns.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No campaigns yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="text-muted-foreground">
+                  <tr>
+                    <th className="py-2 pr-4 font-medium">Name</th>
+                    <th className="py-2 pr-4 font-medium">State</th>
+                    <th className="py-2 text-right font-medium">Daily cap</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y border-t">
+                  {campaigns.map((c) => (
+                    <tr key={c.id}>
+                      <td className="py-3 pr-4 font-medium">{c.name}</td>
+                      <td className="py-3 pr-4">
+                        <Badge variant={c.status === "outreach" ? "default" : "secondary"}>
+                          {STATUS[c.status] ?? "Not sending"}
+                        </Badge>
+                      </td>
+                      <td className="py-3 text-right">
+                        {c.dailyCapMicros === null ? "—" : money(c.dailyCapMicros)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}

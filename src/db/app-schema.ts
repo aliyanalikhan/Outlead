@@ -2,7 +2,9 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   bigserial,
+  boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -11,6 +13,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
@@ -45,12 +48,31 @@ export const expleeProjects = pgTable(
     expleeProjectId: integer("explee_project_id").unique(), // null until Explee returns it
     domain: text("domain").notNull().unique(),
     status: text("status").notNull().default("creating"),
+    dailyBudgetUsd: integer("daily_budget_usd").notNull().default(0), // upstream dollars, before markup
+    holdMicros: micros("hold_micros").notNull().default(0), // this project's share of wallets.held_micros
+    budgetLoweredAt: ts("budget_lowered_at"),
+    stoppedForCredit: boolean("stopped_for_credit").notNull().default(false),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [
     check("explee_projects_status_chk", sql`${t.status} in ('creating','ready','failed','suspended')`),
     index("explee_projects_account_idx").on(t.accountId),
+    check("explee_projects_budget_nonneg", sql`${t.dailyBudgetUsd} >= 0 and ${t.holdMicros} >= 0`),
+    uniqueIndex("explee_projects_one_live_idx").on(t.accountId).where(sql`${t.status} <> 'failed'`),
   ],
+).enableRLS();
+
+/** Upstream spend already charged, per project and UTC day, so none is charged twice. */
+export const outreachSpend = pgTable(
+  "outreach_spend",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => expleeProjects.id),
+    day: date("day").notNull(),
+    providerMicros: micros("provider_micros").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.day] })],
 ).enableRLS();
 
 export const wallets = pgTable(

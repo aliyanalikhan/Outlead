@@ -1,5 +1,6 @@
 import { claimJobs, pruneExpiredCounters } from "@/server/jobs/queue";
 import { runJob } from "@/server/jobs/run";
+import { syncOutreach } from "@/server/outreach/service";
 import { safeEqual } from "@/server/safe-equal";
 
 export const runtime = "nodejs";
@@ -13,6 +14,8 @@ export async function GET(request: Request) {
     return new Response("Unauthorized", { status: 401 });
   }
   const stopAt = Date.now() + 45_000;
+  // Money first: charge campaign spend and stop budgets the credit no longer covers.
+  await syncOutreach().catch((error) => console.error("Outreach sync failed:", error.message));
   let ran = 0;
   while (Date.now() < stopAt) {
     // shortcut: a batch of slow jobs can pass maxDuration; the lease re-runs them. Claim fewer once handlers do real work.

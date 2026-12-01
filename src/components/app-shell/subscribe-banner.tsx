@@ -4,11 +4,11 @@ import { Button } from "@/components/ui/button";
 
 export function SubscribeBanner() {
   return (
-    <aside className="mb-8 flex flex-col gap-4 rounded-[12px] border border-[#A7F3D0] bg-[#ECFDF5] px-6 py-4 sm:flex-row sm:items-center">
+    <aside className="mb-8 flex flex-col gap-4 rounded-[12px] border border-primary/40 bg-sidebar-accent px-6 py-4 sm:flex-row sm:items-center">
       <Lock className="size-5 shrink-0 text-primary" aria-hidden />
       <div className="flex-1">
         <p className="text-base font-semibold">Add credits to unlock Outlead</p>
-        <p className="text-sm text-[#52525B]">
+        <p className="text-sm text-muted-foreground">
           Your account is ready. Buy usage credits to search leads and send AI email campaigns.
         </p>
       </div>

@@ -20,7 +20,7 @@ function LeadRow({ lead }: { lead: Lead }) {
     <li className="flex flex-wrap items-center justify-between gap-2 py-3">
       <div className="min-w-0">
         <p className="text-sm font-semibold break-words">{name}</p>
-        <p className="text-sm break-words text-[#71717A]">
+        <p className="text-sm break-words text-muted-foreground">
           {[lead.title, lead.company_name].filter(Boolean).join(" — ")}
         </p>
       </div>
@@ -60,7 +60,7 @@ export function LeadSearch() {
             />
           </Field>
         ))}
-        <p className="text-sm text-[#71717A]">Each search and email lookup uses your credit.</p>
+        <p className="text-sm text-muted-foreground">Each search and email lookup uses your credit.</p>
         <SubmitButton pending={pending} label="Search leads" busy="Searching…" />
       </form>
       {Boolean(state.leads?.length) && (

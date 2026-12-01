@@ -13,7 +13,7 @@ export default async function PricingPage() {
   return (
     <div className="mx-auto max-w-[800px] px-4 py-16 sm:px-6 md:py-24">
       <h1 className="mb-2 text-center text-2xl leading-[30px] font-semibold">Pay as you go</h1>
-      <p className="mb-8 text-center text-base text-zinc-600">Top up your balance for searches, lookups and emails.</p>
+      <p className="mb-8 text-center text-base text-muted-foreground">Top up your balance for searches, lookups and emails.</p>
       <div className="rounded-[12px] border bg-card p-6">
         <TopUp {...config} email={session?.user.email} accountId={accountId} />
       </div>

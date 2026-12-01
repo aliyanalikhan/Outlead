@@ -12,7 +12,7 @@ export function MobileTopBar() {
         type="button"
         aria-label="Open navigation"
         onClick={toggleSidebar}
-        className="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100"
+        className="flex size-11 items-center justify-center rounded-lg hover:bg-muted"
       >
         <PanelLeft className="size-4" aria-hidden />
       </button>

@@ -13,7 +13,7 @@ export function HeroVisual() {
       <div className="overflow-hidden rounded-[12px] border bg-card text-left shadow-sm">
         <div className="flex gap-1 border-b p-3" aria-hidden>
           {[1, 2, 3].map((dot) => (
-            <span key={dot} className="size-2 rounded-full bg-zinc-200" />
+            <span key={dot} className="size-2 rounded-full bg-secondary" />
           ))}
         </div>
         <div className="flex flex-col gap-4 p-4 sm:p-6">
@@ -24,16 +24,16 @@ export function HeroVisual() {
           <ul className="flex flex-col divide-y">
             {LEADS.map((lead) => (
               <li key={lead.initials} className="flex items-center gap-3 py-3">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-sm font-semibold text-zinc-700">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-foreground">
                   {lead.initials}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold">{lead.name}</span>
-                  <span className="block truncate text-sm text-[#71717A]">
+                  <span className="block truncate text-sm text-muted-foreground">
                     {lead.role} — {lead.company}
                   </span>
                 </span>
-                <span className="shrink-0 rounded-full bg-[#ECFDF5] px-2 py-1 text-sm font-semibold text-primary">
+                <span className="shrink-0 rounded-full bg-sidebar-accent px-2 py-1 text-sm font-semibold text-primary">
                   {lead.badge}
                 </span>
               </li>
@@ -41,7 +41,7 @@ export function HeroVisual() {
           </ul>
         </div>
       </div>
-      <figcaption className="mt-2 text-sm text-[#71717A]">Illustration with sample data.</figcaption>
+      <figcaption className="mt-2 text-sm text-muted-foreground">Illustration with sample data.</figcaption>
     </figure>
   );
 }

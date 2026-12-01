@@ -15,12 +15,12 @@ export async function SiteHeader() {
     </Button>
   );
   return (
-    <header className="sticky top-0 z-40 h-16 border-b bg-white/90 shadow-sm backdrop-blur">
+    <header className="sticky top-0 z-40 h-16 border-b bg-background/90 shadow-sm backdrop-blur">
       <div className="mx-auto flex h-full max-w-[1120px] items-center justify-between gap-2 px-4 sm:px-6">
         <Logo />
         <nav aria-label="Main" className="hidden gap-6 md:flex">
           {NAV_LINKS.map((link) => (
-            <a key={link.href} href={link.href} className="text-sm text-zinc-600 hover:text-zinc-900">
+            <a key={link.href} href={link.href} className="text-sm text-muted-foreground hover:text-foreground">
               {link.label}
             </a>
           ))}

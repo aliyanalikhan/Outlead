@@ -40,20 +40,20 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex h-12 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left hover:bg-zinc-100">
+      <DropdownMenuTrigger className="flex h-12 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left hover:bg-muted">
         <Avatar className="size-8">
-          <AvatarFallback className="bg-zinc-200 text-sm font-semibold text-zinc-700">
+          <AvatarFallback className="bg-secondary text-sm font-semibold text-foreground">
             {initials(name)}
           </AvatarFallback>
         </Avatar>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-sm font-semibold">{name}</span>
-          <span className="truncate text-sm text-[#71717A]">{email}</span>
+          <span className="truncate text-sm text-muted-foreground">{email}</span>
         </span>
-        <ChevronsUpDown className="size-4 shrink-0 text-zinc-400" aria-hidden />
+        <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-(--radix-dropdown-menu-trigger-width)">
-        <DropdownMenuLabel className="text-sm font-normal break-all text-[#71717A]">{email}</DropdownMenuLabel>
+        <DropdownMenuLabel className="text-sm font-normal break-all text-muted-foreground">{email}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={logOut} className="text-sm">
           <LogOut aria-hidden />

@@ -30,7 +30,7 @@ export function DemoForm() {
       <div role="status" className={`${CARD} flex flex-col items-center gap-2 text-center`}>
         <CircleCheck className="size-6 text-primary" aria-hidden />
         <h3 className="text-base font-semibold">Thanks, we got your request</h3>
-        <p className="text-base break-words text-[#52525B] [overflow-wrap:anywhere]">
+        <p className="text-base break-words text-muted-foreground [overflow-wrap:anywhere]">
           We&apos;ll reply to {state.email} to find a time that works.
         </p>
       </div>
@@ -61,7 +61,7 @@ export function DemoForm() {
             defaultValue={state.values?.message}
             onChange={(event) => setLength(event.target.value.length)}
           />
-          {length > 1800 && <p className="text-right text-sm text-[#71717A]">{length}/2000</p>}
+          {length > 1800 && <p className="text-right text-sm text-muted-foreground">{length}/2000</p>}
         </Field>
         {/* Honeypot: people never see or reach it. */}
         <div aria-hidden="true" className="absolute -left-[9999px]">

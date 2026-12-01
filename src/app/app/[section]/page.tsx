@@ -26,11 +26,11 @@ export default async function SectionPage(props: Props) {
       <PageTitle>{item.label}</PageTitle>
       <SubscribeBanner />
       <div className="mx-auto flex max-w-[400px] flex-col items-center pt-16 text-center">
-        <span className="mb-4 flex size-12 items-center justify-center rounded-full bg-[#F4F4F5] text-[#71717A]">
+        <span className="mb-4 flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <Icon className="size-6" aria-hidden />
         </span>
         <h2 className="mb-2 text-base font-semibold">{item.emptyTitle}</h2>
-        <p className="text-sm text-[#52525B]">{item.emptyBody}</p>
+        <p className="text-sm text-muted-foreground">{item.emptyBody}</p>
       </div>
     </>
   );

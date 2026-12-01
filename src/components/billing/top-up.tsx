@@ -69,14 +69,14 @@ export function TopUp({
               key={pack.priceId}
               type="button"
               onClick={() => setIndex(i)}
-              className={cn("py-1", i === index ? "font-semibold" : "text-[#71717A]")}
+              className={cn("py-1", i === index ? "font-semibold" : "text-muted-foreground")}
             >
               {label(pack.usd)}
             </button>
           ))}
         </div>
       </div>
-      <p className="text-sm text-[#71717A]">Plus applicable taxes</p>
+      <p className="text-sm text-muted-foreground">Plus applicable taxes</p>
       <div className="flex justify-end">
         {accountId ? (
           <Button disabled={!paddle} onClick={buy}>

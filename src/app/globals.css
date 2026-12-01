@@ -2,8 +2,7 @@
 @import "tw-animate-css";
 @import "./shadcn.css";
 
-/* Light only. Nothing sets this class, so the components' `dark:` utilities stay inert
-   (without this line Tailwind would apply them from the OS colour scheme). */
+/* Dark only: <html> always has this class, so the components' `dark:` utilities apply. */
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -50,38 +49,39 @@
 }
 
 :root {
-  --background: #FFFFFF;
-  --foreground: #18181B;
-  --card: #FFFFFF;
-  --card-foreground: #18181B;
-  --popover: #FFFFFF;
-  --popover-foreground: #18181B;
-  --primary: #047857;
-  --primary-foreground: #FFFFFF;
-  --secondary: #F4F4F5;
-  --secondary-foreground: #18181B;
-  --muted: #F4F4F5;
-  --muted-foreground: #71717A;
-  --accent: #F4F4F5;
-  --accent-foreground: #18181B;
-  --destructive: #DC2626;
-  --border: #E4E4E7;
-  --input: #E4E4E7;
-  --ring: #047857;
+  color-scheme: dark;
+  --background: #09090B;
+  --foreground: #FAFAFA;
+  --card: #131316;
+  --card-foreground: #FAFAFA;
+  --popover: #18181B;
+  --popover-foreground: #FAFAFA;
+  --primary: #10B981;
+  --primary-foreground: #022C22;
+  --secondary: #27272A;
+  --secondary-foreground: #FAFAFA;
+  --muted: #1F1F23;
+  --muted-foreground: #A1A1AA;
+  --accent: #27272A;
+  --accent-foreground: #FAFAFA;
+  --destructive: #F87171;
+  --border: #27272A;
+  --input: #3F3F46;
+  --ring: #10B981;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.5rem;
-  --sidebar: #FAFAFA;
-  --sidebar-foreground: #3F3F46;
-  --sidebar-primary: #047857;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #ECFDF5;
-  --sidebar-accent-foreground: #047857;
-  --sidebar-border: #E4E4E7;
-  --sidebar-ring: #047857;
+  --sidebar: #0F0F12;
+  --sidebar-foreground: #D4D4D8;
+  --sidebar-primary: #10B981;
+  --sidebar-primary-foreground: #022C22;
+  --sidebar-accent: #0B2B20;
+  --sidebar-accent-foreground: #6EE7B7;
+  --sidebar-border: #27272A;
+  --sidebar-ring: #10B981;
 }
 
 @layer base {
