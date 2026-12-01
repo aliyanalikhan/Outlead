@@ -50,12 +50,12 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. The app runs on Vercel Pro against paid Neon Postgres, and migrations create the account, tenancy-map, ledger (with a database CHECK that the balance never goes below zero), price-book, jobs and webhook-event tables
   4. A 1-minute cron tick claims queued jobs so that two parallel ticks never run the same job, and the webhook endpoint stores each delivery exactly once even when it is replayed
 
-**Plans**: 7 plans in 4 waves
+**Plans**: 1/7 plans executed in 4 waves
 
 Plans:
 **Wave 1**
 
-- [ ] 01-01-PLAN.md — Wave 1: package approval + Docker (owner), tracer sign-up → verify → /app, theme/brand/error pages
+- [x] 01-01-PLAN.md — Wave 1: package approval + Docker (owner), tracer sign-up → verify → /app, theme/brand/error pages
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -146,7 +146,7 @@ Phase 0 (owner gate) runs before or alongside Phase 1. Build phases run in numer
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 0. Business Approvals & Accounts | n/a (owner) | Not started | - |
-| 1. Platform Foundation | 0/7 | Planned | - |
+| 1. Platform Foundation | 1/7 | In Progress|  |
 | 2. Server Domain Layer | 0/TBD | Not started | - |
 | 3. Customer Billing & Lead Data UI | 0/TBD | Not started | - |
 | 4. Customer Outreach & Inbox UI | 0/TBD | Not started | - |
