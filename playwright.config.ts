@@ -37,6 +37,7 @@ export default defineConfig({
       DEMO_INBOX: "demo-inbox@example.test",
       WEBHOOK_TEST_SECRET: "e2e-webhook-secret",
       // Paddle.js is faked in the tests, so no real account is contacted.
+      EXPLEE_API_KEY: "",
       PADDLE_ENVIRONMENT: "sandbox",
       PADDLE_CLIENT_TOKEN: "test_e2e_fake_token",
     },

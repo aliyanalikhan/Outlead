@@ -1,0 +1,37 @@
+import "server-only";
+
+const BASE = "https://api.explee.com/public/api/v1";
+
+/** `charged` is false only when the provider certainly did not bill the request. */
+export class ProviderError extends Error {
+  constructor(
+    message: string,
+    readonly maybeCharged: boolean,
+  ) {
+    super(message);
+  }
+}
+
+/** The only place that talks to Explee. The key never reaches the browser. */
+export async function explee<T>(path: string, body: unknown): Promise<T> {
+  const key = process.env.EXPLEE_API_KEY;
+  if (!key) throw new ProviderError("EXPLEE_API_KEY is not set", false);
+  let response: Response;
+  try {
+    response = await fetch(BASE + path, {
+      method: "POST",
+      headers: { "X-API-Key": key, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(50_000),
+    });
+  } catch (error) {
+    throw new ProviderError(`${path}: ${error instanceof Error ? error.name : "network error"}`, true);
+  }
+  // A 4xx is a refused request. A 5xx may have done the work first.
+  if (!response.ok) throw new ProviderError(`${path}: ${response.status}`, response.status >= 500);
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ProviderError(`${path}: unreadable response`, true);
+  }
+}
