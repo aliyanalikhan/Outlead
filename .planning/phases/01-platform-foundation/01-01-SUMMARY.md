@@ -47,7 +47,7 @@ One database per test run (`CREATE DATABASE` over the unpooled Neon connection w
 ## Open owner items
 
 The permission settings block Claude from writing env files:
-- `.env.example` is **not created** yet.
+- `.env.example` created by the owner and committed.
 - `.env.local` lacks `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `EMAIL_FROM`, `DEMO_INBOX`, `MAIL_SINK` (needed for `npm run dev`; tests supply their own).
 - The dev database password was pasted into a chat; reset it, and never reuse it for production.
 
