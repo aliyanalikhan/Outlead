@@ -10,7 +10,7 @@ Outlead is a subscription SaaS web app for B2B lead generation and AI outbound o
 
 ### Constraints
 
-- **Tech stack**: Next.js (TypeScript, App Router) + Postgres (e.g. Supabase), deployed on Vercel — the owner's choice
+- **Tech stack**: Next.js (TypeScript, App Router) + Postgres (Neon via the Vercel Marketplace), deployed on Vercel — the owner's choice
 - **Security**: the Explee API key stays on the server only (env var) and never reaches the browser; all Explee calls go through Outlead's server with tenant checks
 - **Payments**: Paddle (subscriptions + one-off wallet top-ups) — owner is in Pakistan
 - **Dependencies**: All lead-gen and outreach features depend on Explee API availability and its terms of use; reselling under a different brand should be confirmed with Explee
@@ -33,9 +33,9 @@ Outlead is a subscription SaaS web app for B2B lead generation and AI outbound o
 | Next.js | 16.4.6 | App framework (App Router, Route Handlers, Server Actions) | Owner's choice. 16.x renamed `middleware.ts` to **`proxy.ts`**, and it now runs on the **Node runtime by default**, so auth checks in the proxy can use Node libraries. Server Actions plus Route Handlers cover every endpoint, so no separate API server is needed. | HIGH |
 | React | 19.3.1 | UI | Ships with Next 16. `useActionState` makes form libraries unnecessary for v1. | HIGH |
 | TypeScript | the version `create-next-app@16.4` installs (npm `latest` is 7.0.2) | Types | TS 7 is the native Go compiler and has **no JS compiler API until 7.1**. If you use TS 7, set `experimental.useTypeScriptCli: true` in `next.config.ts`, or `next build` stops at type-check. On 6.x/5.x no flag is needed. | MEDIUM |
-| PostgreSQL on Supabase | Postgres 17 (Supabase managed), **Pro plan** for production | Primary DB: tenants, project mapping, wallet ledger, jobs, webhook inbox | Owner's choice. Use it as plain Postgres. Supabase's value-adds (RLS, client-side queries, Supabase Auth) don't fit here: every Explee call must go through our server with tenant checks anyway. Free projects pause when idle and have no backups, so they're unacceptable for a database that holds money. | HIGH |
+| PostgreSQL on Neon (Vercel Marketplace) | Managed Postgres, **paid plan** for production | Primary DB: tenants, project mapping, wallet ledger, jobs, webhook inbox | Owner's choice (2026-12-01, replaces Supabase). Use it as plain Postgres. Separate databases for production and for dev/preview. The production database holds money, so it needs a plan with adequate backups. | HIGH |
 | Drizzle ORM | drizzle-orm 0.45.4 / drizzle-kit 0.31.11 | Schema, migrations, queries | SQL-first. Wallet debits need `db.transaction()` + `SELECT ... FOR UPDATE`, and job sweeping needs `FOR UPDATE SKIP LOCKED`. Both are first-class in Drizzle. No engine binary, tiny cold start, and Better Auth has a native Drizzle adapter. **Stay on the `latest` tag (0.45.x).** 1.0 is at `rc.6`; upgrade once it is stable. | HIGH |
-| `pg` (node-postgres) | 8.23.1 | Postgres driver | Vercel's documented Fluid-compute pattern is a module-scope `pg.Pool` passed to `attachDatabasePool()` from `@vercel/functions`. It doesn't use named prepared statements, so it is safe on Supabase's **transaction pooler (port 6543)**. | HIGH |
+| `pg` (node-postgres) | 8.23.1 | Postgres driver | Vercel's documented Fluid-compute pattern is a module-scope `pg.Pool` passed to `attachDatabasePool()` from `@vercel/functions`. It doesn't use named prepared statements, so it is safe on Neon's **pooled connection** (`DATABASE_URL`). | HIGH |
 | Better Auth | 1.7.29 | Email+password (with verification), Google OAuth, sessions, admin role | The default for new Next.js apps. The Auth.js team handed Auth.js/NextAuth to Better Auth (Sept 2025), and Vercel has since acquired Better Auth. User, session and account tables live in **our** Drizzle schema, so `user.id` can be a real FK from `accounts`, `wallet_ledger` and `explee_projects`. The `admin` plugin covers the owner dashboard role. | HIGH |
 | Paddle Billing | `@paddle/paddle-node-sdk` 3.12.0 (server), `@paddle/paddle-js` 1.6.6 (browser) | $200/mo subscription, credit-pack top-ups, customer portal, refunds | Owner's choice (merchant of record, works for a Pakistan-based seller). I checked the SDK tarball: it has `webhooks.unmarshal(rawBody, secret, signature)` (verifies the `paddle-signature` header), `transactions.create`, `subscriptions.createOneTimeCharge` (charges the saved card, so auto top-up needs no checkout), and `customerPortalSessions.create`. | HIGH (API), MEDIUM (policy) |
 | Vercel (Pro) | n/a | Hosting, Cron, Fluid compute | Owner's choice. **Pro is required**: Hobby is non-commercial and limits cron to once per day. Pro allows a 1-minute cron with per-minute precision. | HIGH |
@@ -54,14 +54,14 @@ Outlead is a subscription SaaS web app for B2B lead generation and AI outbound o
 | `lucide-react` | 1.84.0 | Icons | shadcn default. | HIGH |
 | `sonner` | 2.0.8 | Toasts | shadcn's toast component. | HIGH |
 | `papaparse` | 5.7.1 | CSV parse (lead import, up to 30k rows, in the browser) and `unparse` (export) | One library for both directions. Parse the import client-side, validate with zod, send JSON to a Server Action. For export, **prefix cells that start with `= + - @` with `'`** (CSV formula injection), because lead data comes from third parties. | HIGH |
-| `resend` | 6.41.0 | Transactional email | Better Auth verification and reset emails, low-wallet and "campaign paused for review" alerts. Supabase's built-in SMTP is irrelevant because we don't use Supabase Auth. | HIGH |
+| `resend` | 6.41.0 | Transactional email | Better Auth verification and reset emails, low-wallet and "campaign paused for review" alerts.  | HIGH |
 | `@sentry/nextjs` | 11.21.0 | Error and performance monitoring | Add it in the billing phase. Silent failures in webhooks and the wallet are the expensive kind. Optional before then. | MEDIUM |
 
 ### Development Tools
 
 | Tool | Version | Purpose | Notes |
 |------|---------|---------|-------|
-| drizzle-kit | 0.31.11 | `generate` / `migrate` | Point it at the **direct or session connection (port 5432)**, not the 6543 transaction pooler, because migrations need session features. Commit the SQL migrations. |
+| drizzle-kit | 0.31.11 | `generate` / `migrate` | Point it at the **unpooled connection** (`DATABASE_URL_UNPOOLED`), not the pooled one, because migrations need session features. Commit the SQL migrations. |
 | Vitest | 5.1.2 | Unit tests | Must cover: wallet ledger math (reserve, settle, refund), the tenant-ownership guard, Paddle and Explee signature checks, and the CSV escaper. |
 | Playwright | 1.65.1 | E2E | One happy path: signup, Paddle sandbox checkout, top-up, search, enrich, export. |
 | Paddle Sandbox + webhook simulator | n/a | Billing without real money | Use separate sandbox and live API keys and webhook secrets in env. Never commit them. |
@@ -117,7 +117,7 @@ Outlead is a subscription SaaS web app for B2B lead generation and AI outbound o
 | Better Auth | Clerk | If you want hosted UI, MFA and orgs with no auth code, and accept per-MAU pricing plus another vendor holding your users. Not worth it for one user per account. |
 | Drizzle | Prisma (7.10 stable; 8.0 is in RC) | If the team already knows Prisma. Prisma 7+ dropped the Rust engine, but its row-locking ledger code still ends up in `$queryRaw`, and the 8.0 RC churn is a risk. |
 | `pg` + attachDatabasePool | `postgres` (postgres.js 4.2.0) | Fine on a direct or session connection. Through Supabase's transaction pooler it needs `prepare: false`, and pipelining has reported hang and mismatch issues. v4 is also brand new. |
-| Supabase (Postgres only) | Neon via Vercel Marketplace | Equivalent for this design (branching per preview is nice). Choose it if you want one bill through Vercel. The schema and driver stay the same. |
+| Neon via Vercel Marketplace | Supabase | Not chosen. The schema and driver would stay the same. |
 | Postgres jobs table + Vercel Cron | Inngest 4.27 / Trigger.dev 4.8 | When you need per-key concurrency and throttling (e.g. strict 4-concurrent heavy reads per tenant), fan-out over thousands of tasks, or a run dashboard. Each is another vendor account and webhook surface. |
 | Vercel Cron Jobs (legacy, per-minute on Pro) | Vercel Schedules (`@vercel/schedules`, **beta**) | After Schedules is GA. It replaces Cron Jobs but fires within a 1-15 min jitter window, which is too loose for a 1-minute poller. |
 | `openapi-typescript` + `openapi-fetch` | `@hey-api/openapi-ts` 0.99 / Orval 8.50 | If you wanted generated React Query hooks or a full SDK class. We call Explee only from the server, so types plus a thin fetch is enough. Hey-api is still pre-1.0. |
@@ -155,7 +155,7 @@ Outlead is a subscription SaaS web app for B2B lead generation and AI outbound o
 | next@16.4.6 | typescript@7.x | Only with `experimental.useTypeScriptCli: true`. Otherwise use TS 6.x/5.x. |
 | better-auth@1.7.x | drizzle-orm@0.45.x | Use the Drizzle adapter, `provider: "pg"`. Generate the auth schema with the Better Auth CLI, then migrate with drizzle-kit. Check the adapter's compatibility before moving to Drizzle 1.0. |
 | drizzle-orm@0.45.4 | drizzle-kit@0.31.11 | Upgrade them as a pair. Don't mix with 1.0.0-rc packages. |
-| drizzle-orm (node-postgres) | Supabase transaction pooler :6543 | OK with `pg` (unnamed statements). drizzle-kit must use :5432. |
+| drizzle-orm (node-postgres) | Neon pooled connection | OK with `pg` (unnamed statements). drizzle-kit must use the unpooled URL. |
 | @tanstack/react-table@9 | shadcn data-table docs | The docs may show the v8 API. Use the v9 `useTable` + `features`, or the `/legacy` import. |
 | @paddle/paddle-node-sdk@3.12 | Node runtime only | Not for Edge. Signature verification needs the raw body string. |
 

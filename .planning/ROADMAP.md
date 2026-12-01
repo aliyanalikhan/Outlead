@@ -33,7 +33,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   1. Paddle's written approval for a $200/month subscription plus one-time "usage credit packs" for AI sales software is saved where the owner can show it
   2. Explee's written confirmation that white-label resale under the Outlead brand is allowed is saved where the owner can show it
   3. The Explee account is on the Standard plan or higher, has a card on file and at least one payment made, and creating a test project no longer returns 402
-  4. Vercel Pro and Supabase Pro accounts exist, and the payout route (Payoneer or wire, sole trader or company) is decided
+  4. Vercel Pro and a paid Neon database plan exist, and the payout route (Payoneer or wire, sole trader or company) is decided
   5. The old Explee API key is revoked (a call with it fails), and the new key exists only in server environment variables
 
 **Plans**: None (owner checklist, no code)
@@ -47,7 +47,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
   1. A visitor can read public Terms, Privacy Policy and Acceptable Use pages, and can only sign up with email and password after accepting them; they then receive a verification email
   2. A user can reset a forgotten password through an emailed link, stays signed in across browser refreshes, and can log out from any page
-  3. The app runs on Vercel Pro against Supabase Pro Postgres, and migrations create the account, tenancy-map, ledger (with a database CHECK that the balance never goes below zero), price-book, jobs and webhook-event tables
+  3. The app runs on Vercel Pro against paid Neon Postgres, and migrations create the account, tenancy-map, ledger (with a database CHECK that the balance never goes below zero), price-book, jobs and webhook-event tables
   4. A 1-minute cron tick claims queued jobs so that two parallel ticks never run the same job, and the webhook endpoint stores each delivery exactly once even when it is replayed
 
 **Plans**: 7 plans in 4 waves

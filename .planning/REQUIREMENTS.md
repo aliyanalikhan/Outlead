@@ -10,7 +10,7 @@ These gate the build. They are tracked here so the roadmap can depend on them.
 - [ ] **GATE-01**: Paddle approves Outlead in writing (subscription + one-time "usage credit packs" for AI sales software)
 - [ ] **GATE-02**: Explee confirms in writing that white-label resale under the Outlead brand is allowed
 - [ ] **GATE-03**: Explee account upgraded (Standard plan for webhooks and custom sender name), card on file, at least one payment made (removes 402 on project creation)
-- [ ] **GATE-04**: Vercel Pro and Supabase Pro accounts created; payout route (Payoneer/wire, sole trader vs company) decided
+- [ ] **GATE-04**: Vercel Pro and paid Neon database plan set up; payout route (Payoneer/wire, sole trader vs company) decided
 - [ ] **GATE-05**: Explee API key rotated (the current key was shared in chat) and stored only in server env vars
 
 ## v1 Requirements

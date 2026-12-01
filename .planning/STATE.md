@@ -6,9 +6,9 @@ current_phase: 1
 current_phase_name: Platform Foundation
 status: executing
 stopped_at: Phase 1 UI-SPEC approved
-last_updated: "2026-11-30T18:03:57.482Z"
-last_activity: 2026-11-30
-last_activity_desc: Roadmap created (Phase 0 owner gate + 5 build phases, horizontal layers, coarse)
+last_updated: "2026-12-01T06:27:29.822Z"
+last_activity: 2026-12-01
+last_activity_desc: Phase 1 execution resumed (wave continue)
 progress:
   total_phases: 1
   completed_phases: 0
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-30)
 
 **Core value:** A paying customer can go from "enter my domain" to an AI campaign sending emails and replies landing in their inbox, with every action billed correctly against their own wallet and never against another customer.
-**Current focus:** Phase 1 - Platform Foundation (Phase 0 owner gate open in parallel)
+**Current focus:** Phase 1 — Platform Foundation
 
 ## Current Position
 
-Phase: 1 of 5 (Platform Foundation)
-Plan: 0 of TBD in current phase
-Status: Ready to execute
-Last activity: 2026-11-30 - Roadmap created (Phase 0 owner gate + 5 build phases, horizontal layers, coarse)
+Phase: 1 (Platform Foundation) — EXECUTING
+Plan: 1 of 7
+Status: Executing Phase 1
+Last activity: 2026-12-01 — Phase 1 execution resumed (wave continue)
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -65,7 +65,7 @@ Recent decisions affecting current work:
 - [Roadmap]: Horizontal layers at coarse granularity: foundation, then server domain layer, then customer UI (two slices), then admin/analytics/hardening
 - [Roadmap]: The GATE-01..05 owner prerequisites form Phase 0, a sentinel phase with no code
 - [Roadmap]: No customer-facing campaign approve/start before the Phase 2 wallet reservation and spend governor are verified live; the campaign UI arrives in Phase 4
-- [Research]: Better Auth (not Supabase Auth); Supabase used only as plain Postgres via Drizzle; the outreach spend lever is the project daily_budget_usd (not monthly-cap, which has a $500 minimum)
+- [Research]: Better Auth (not Supabase Auth); Neon (Vercel Marketplace, decided 2026-12-01, replaces Supabase) used as plain Postgres via Drizzle; the outreach spend lever is the project daily_budget_usd (not monthly-cap, which has a $500 minimum)
 
 ### Pending Todos
 
@@ -73,7 +73,7 @@ None yet.
 
 ### Blockers/Concerns
 
-- [Phase 0]: GATE-04 (Vercel/Supabase Pro) and GATE-05 (key rotation) are needed before Phase 1 deploys; GATE-01 (Paddle), GATE-02 (Explee resale) and GATE-03 (Explee Standard + card + payment) must close before Phase 2 starts
+- [Phase 0]: GATE-04 (Vercel Pro / paid Neon) and GATE-05 (key rotation) are needed before Phase 1 deploys; GATE-01 (Paddle), GATE-02 (Explee resale) and GATE-03 (Explee Standard + card + payment) must close before Phase 2 starts
 - [Phase 2]: Research flag: Paddle credit packs, webhooks and refunds; ledger schema; how strictly Explee enforces the daily budget, how fresh billing/usage is, and what budget a new project starts with (needs live negative tests)
 - [Phase 3]: WAL-05 auto top-up depends on Paddle charging a saved card for a one-time pack; confirm during planning
 - [Phase 4]: Research flag: whether Explee rejects a person_id that isn't in the campaign; webhook availability on the bought plan; CAMP-10 sender name needs the Standard plan

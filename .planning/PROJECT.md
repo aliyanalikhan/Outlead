@@ -57,7 +57,7 @@ A paying customer can go from "enter my domain" to an AI campaign sending emails
 
 ## Constraints
 
-- **Tech stack**: Next.js (TypeScript, App Router) + Postgres (e.g. Supabase), deployed on Vercel — the owner's choice
+- **Tech stack**: Next.js (TypeScript, App Router) + Postgres (Neon via the Vercel Marketplace), deployed on Vercel — the owner's choice
 - **Security**: the Explee API key stays on the server only (env var) and never reaches the browser; all Explee calls go through Outlead's server with tenant checks
 - **Payments**: Paddle (subscriptions + one-off wallet top-ups) — owner is in Pakistan
 - **Dependencies**: All lead-gen and outreach features depend on Explee API availability and its terms of use; reselling under a different brand should be confirmed with Explee

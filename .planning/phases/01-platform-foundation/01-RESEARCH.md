@@ -1,3 +1,5 @@
+> **Override, 2026-12-01:** the database is **Neon through the Vercel Marketplace**, not Supabase. `DATABASE_URL` is the pooled connection, `DATABASE_URL_UNPOOLED` the direct one (migrations and tests). No CA certificate file. Ignore the Supabase-specific setup below; the PLAN files are current.
+
 # Phase 1: Platform Foundation - Research
 
 **Researched:** 2026-11-30
