@@ -1,5 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/webhooks/paddle/route";
+import { PACKS } from "@/content/pricing";
 import { pool } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
 import { InsufficientCredits } from "@/server/billing/charge";
@@ -8,6 +10,7 @@ import {
   createProject,
   listCampaigns,
   projectFor,
+  pushProject,
   setDailyBudget,
   syncOutreach,
 } from "@/server/outreach/service";
@@ -177,7 +180,7 @@ describe("daily budget", () => {
     upstream.spend = { "2030-01-01": 5 };
     await syncOutreach(accountId, DAY(1));
     expect(upstream.budget).toBe(0);
-    expect(await projectFor(accountId)).toMatchObject({ dailyBudgetUsd: 0, stoppedForCredit: true });
+    expect(await projectFor(accountId)).toMatchObject({ dailyBudgetUsd: 0, chosenBudgetUsd: 10 });
     expect(await wallet()).toEqual([34, 34]);
     // Late spend of the same day still comes out of the reservation.
     upstream.spend = { "2030-01-01": 10 };
@@ -219,5 +222,120 @@ describe("daily budget", () => {
     await syncOutreach(accountId, DAY(1));
     expect(upstream.budget).toBe(0);
     await expect(setDailyBudget(accountId, 12, DAY(1))).rejects.toBeInstanceOf(InsufficientCredits);
+  });
+});
+
+// Many round trips to the online database, plus a push that runs after the response.
+describe("top-up", { timeout: 90_000 }, () => {
+  const WAIT = { timeout: 20_000, interval: 200 };
+
+  /** A verified $50 purchase ($60 with tax), signed as the payment provider signs it. */
+  function deliver(eventId = "evt_1") {
+    const price = {
+      id: PACKS[0].priceId,
+      unit_price: { amount: "5000", currency_code: "USD" },
+      quantity: { minimum: 1, maximum: 1 },
+    };
+    const body = JSON.stringify({
+      event_id: eventId,
+      event_type: "transaction.completed",
+      occurred_at: "2030-01-01T12:00:00.000000Z",
+      notification_id: "ntf_1",
+      data: {
+        id: "txn_1",
+        status: "completed",
+        customer_id: "ctm_1",
+        custom_data: { accountId },
+        items: [{ quantity: 1, price }],
+        payments: [],
+        details: { tax_rates_used: [], line_items: [], totals: { total: "6000", tax: "1000" } },
+      },
+    });
+    const ts = Math.floor(Date.now() / 1000);
+    const h1 = createHmac("sha256", process.env.PADDLE_WEBHOOK_SECRET!).update(`${ts}:${body}`).digest("hex");
+    return POST(
+      new Request("http://localhost:3000/api/webhooks/paddle", {
+        method: "POST",
+        headers: { "paddle-signature": `ts=${ts};h1=${h1}` },
+        body,
+      }),
+    );
+  }
+
+  /** A ready project whose chosen budget of 10 was stopped for lack of credit. */
+  async function stopped() {
+    await ready();
+    await fund(0);
+    await pool.query("update explee_projects set chosen_budget_usd = 10, upstream_budget_usd = 0");
+  }
+  const budgets = async () => {
+    const p = (await projectFor(accountId))!;
+    return [p.dailyBudgetUsd, p.chosenBudgetUsd, p.upstreamBudgetUsd];
+  };
+  /** The push runs after the response. */
+  const sent = (usd: number) => vi.waitFor(() => expect(upstream.budget).toBe(usd), WAIT);
+  /** For a budget that was already 0: with no record beforehand, the record shows the push ran. */
+  const recorded = (usd: number) => vi.waitFor(async () => expect((await budgets())[2]).toBe(usd), WAIT);
+
+  it("restores the chosen daily budget at the provider, once per purchase", async () => {
+    await stopped();
+    expect((await deliver()).status).toBe(200);
+    await sent(10);
+    expect(await budgets()).toEqual([10, 10, 10]);
+    expect(await wallet()).toEqual([50, 36]);
+
+    calls.length = 0;
+    expect((await deliver()).status).toBe(200);
+    expect(await wallet()).toEqual([50, 36]);
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves a budget the customer set to 0 at 0", async () => {
+    await ready();
+    await setDailyBudget(accountId, 12, DAY(1));
+    await setDailyBudget(accountId, 0, DAY(1));
+    await deliver();
+    await recorded(0);
+    expect(upstream.budget).toBe(0);
+    expect(await budgets()).toEqual([0, 0, 0]);
+    expect(await wallet()).toEqual([150, 36]);
+  });
+
+  it("pays a recorded debt before sizing the budget", async () => {
+    await stopped();
+    await pool.query("update wallets set debt_micros = $1", [usd(40)]);
+    await deliver();
+    await sent(2);
+    expect(await budgets()).toEqual([2, 10, 2]);
+    expect(await wallet()).toEqual([10, 7.2]);
+    const { rows } = await pool.query(
+      `select w.debt_micros, l.amount_micros from wallets w join wallet_ledger l using (account_id)
+        where l.entry_type = 'adjustment' and l.ref_type = 'debt'`,
+    );
+    expect(rows).toEqual([{ debt_micros: "0", amount_micros: "-40000000" }]);
+  });
+
+  it("credits a suspended account and keeps its budget at 0", async () => {
+    await stopped();
+    await pool.query("update explee_projects set upstream_budget_usd = null");
+    await pool.query("update accounts set status = 'suspended'");
+    expect((await deliver()).status).toBe(200);
+    await recorded(0);
+    expect(upstream.budget).toBe(0);
+    expect(await budgets()).toEqual([0, 10, 0]);
+    expect(await wallet()).toEqual([50, 0]);
+  });
+
+  it("keeps the record of a raise unless the provider certainly applied nothing", async () => {
+    await stopped();
+    await pool.query("update explee_projects set daily_budget_usd = 10");
+    const { id } = (await projectFor(accountId))!;
+    upstream.refuse = 409;
+    await expect(pushProject(id)).rejects.toThrow("409");
+    expect(await budgets()).toEqual([10, 10, 0]);
+    // A rate limit can hit one of two identical pushes while the other lands.
+    upstream.refuse = 429;
+    await expect(pushProject(id)).rejects.toThrow("429");
+    expect(await budgets()).toEqual([10, 10, 10]);
   });
 });
