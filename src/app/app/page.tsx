@@ -1,10 +1,7 @@
+import { redirect } from "next/navigation";
 import { requireUser } from "@/server/session";
 
 export default async function AppPage() {
-  const user = await requireUser();
-  return (
-    <main className="p-6">
-      <p>Signed in as {user.name}</p>
-    </main>
-  );
+  await requireUser();
+  redirect("/app/leads");
 }
