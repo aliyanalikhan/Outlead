@@ -1,19 +1,33 @@
-import Link from "next/link";
-import { redirect } from "next/navigation";
+"use client";
 
-export default async function VerifyEmailResultPage({
+import { MailCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { use, useEffect } from "react";
+import { toast } from "sonner";
+import { AuthCard } from "@/components/auth/auth-ui";
+import { ExpiredLink } from "@/components/auth/expired-link";
+
+export default function VerifyEmailResultPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string | string[] }>;
 }) {
-  const { error } = await searchParams;
-  if (error === undefined) redirect("/app");
+  const failed = use(searchParams).error !== undefined;
+  const router = useRouter();
+
+  useEffect(() => {
+    if (failed) return;
+    // The id stops a repeated effect from showing the toast twice.
+    toast.success("Email verified. Welcome to Outlead.", { id: "email-verified" });
+    router.replace("/app");
+  }, [failed, router]);
+
+  if (!failed) return <AuthCard title="Email verified" icon={MailCheck} />;
   return (
-    <main className="mx-auto flex w-full max-w-sm flex-col gap-4 p-6">
-      <h1 className="text-xl font-semibold">This link has expired</h1>
-      <Link href="/login" className="underline">
-        Log in
-      </Link>
-    </main>
+    <ExpiredLink
+      title="This link has expired"
+      body="Verification links expire after 24 hours. Request a new one and we'll send it right away."
+      href="/login"
+    />
   );
 }

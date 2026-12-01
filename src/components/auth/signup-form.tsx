@@ -1,117 +1,122 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/button";
+import { z } from "zod";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { POLICY_VERSION } from "@/content/legal/version";
 import { authClient } from "@/lib/auth-client";
+import { authErrorMessage, SERVER_FAILURE } from "./auth-helpers";
+import { Field, fieldProps, focusFirstError, FormAlert, LINK, SubmitButton } from "./auth-ui";
+import { PasswordInput } from "./password-input";
 
-const SERVER_FAILURE =
-  "Something went wrong on our side. Please try again in a moment. If it keeps happening, email business@designkhan.com.";
-
-function errorMessage(error: { status: number; code?: string; message?: string }) {
-  if (error.status === 429) return "Too many failed attempts. Please wait a few minutes and try again.";
-  if (error.code === "PASSWORD_TOO_SHORT") return "Use at least 8 characters.";
-  if (error.status >= 500) return SERVER_FAILURE;
-  return error.message || SERVER_FAILURE;
-}
-
-const FIELDS = [
-  { name: "name", label: "Full name", type: "text", autoComplete: "name" },
-  { name: "company", label: "Company name", type: "text", autoComplete: "organization" },
-  { name: "email", label: "Work email", type: "email", autoComplete: "email" },
-  { name: "password", label: "Password", type: "password", autoComplete: "new-password" },
-] as const;
-
-const LEGAL_LINK = { target: "_blank", rel: "noopener", className: "underline" } as const;
+const LEGAL_LINK = { target: "_blank", rel: "noopener", className: LINK } as const;
 
 export function SignupForm() {
   const router = useRouter();
   const [accepted, setAccepted] = useState(false);
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({});
+  const [formError, setFormError] = useState("");
   const [pending, setPending] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
-    if (!accepted) {
-      setError("Please accept the terms to create your account.");
-      return;
-    }
+    if (pending) return;
+    setFormError("");
     const data = new FormData(event.currentTarget);
     const value = (name: string) => String(data.get(name) ?? "");
-    const email = value("email");
+    const name = value("name").trim();
+    const company = value("company").trim();
+    const email = value("email").trim();
+    const password = value("password");
+    // Key order is focus order.
+    const found = {
+      name: name ? undefined : "Please enter your full name.",
+      company: company ? undefined : "Please enter your company name.",
+      email: z.email().safeParse(email).success
+        ? undefined
+        : "Enter a valid email address, like jane@company.com.",
+      password: password.length >= 8 ? undefined : "Use at least 8 characters.",
+      terms: accepted ? undefined : "Please accept the terms to create your account.",
+    };
+    setErrors(found);
+    if (focusFirstError(found)) return;
+
     setPending(true);
     try {
-      const result = await authClient.signUp.email({
-        name: value("name"),
+      const { error } = await authClient.signUp.email({
+        name,
         email,
-        password: value("password"),
-        company: value("company"),
+        password,
+        company,
         termsVersion: POLICY_VERSION,
         callbackURL: "/verify-email/result",
       });
-      if (result.error) {
-        setError(errorMessage(result.error));
-        setPending(false);
+      if (!error) {
+        // The same for new and already-registered addresses.
+        router.push(`/verify-email?email=${encodeURIComponent(email)}`);
         return;
       }
-      router.push(`/verify-email?email=${encodeURIComponent(email)}`);
+      setFormError(authErrorMessage(error, "signup"));
     } catch {
-      setError(SERVER_FAILURE);
-      setPending(false);
+      setFormError(SERVER_FAILURE);
     }
+    setPending(false);
   }
 
   return (
     // method="post" keeps the password out of the URL if the form submits before JavaScript loads.
-    <form method="post" onSubmit={onSubmit} className="flex flex-col gap-4">
-      {FIELDS.map((field) => (
-        <div key={field.name} className="flex flex-col gap-2">
-          <Label htmlFor={field.name}>{field.label}</Label>
-          <Input
-            id={field.name}
-            name={field.name}
-            type={field.type}
-            autoComplete={field.autoComplete}
-            required
-          />
+    <form method="post" noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
+      <FormAlert message={formError} />
+      <fieldset disabled={pending} className="flex flex-col gap-4">
+        <Field id="name" label="Full name" error={errors.name}>
+          <Input {...fieldProps("name", errors.name)} autoComplete="name" maxLength={200} />
+        </Field>
+        <Field id="company" label="Company name" error={errors.company}>
+          <Input {...fieldProps("company", errors.company)} autoComplete="organization" maxLength={200} />
+        </Field>
+        <Field id="email" label="Work email" error={errors.email}>
+          <Input {...fieldProps("email", errors.email)} type="email" autoComplete="email" />
+        </Field>
+        <Field id="password" label="Password" error={errors.password} helper="At least 8 characters.">
+          <PasswordInput {...fieldProps("password", errors.password, true)} autoComplete="new-password" />
+        </Field>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-start gap-2">
+            <Checkbox
+              id="terms"
+              className="mt-0.5"
+              checked={accepted}
+              onCheckedChange={(checked) => setAccepted(checked === true)}
+              aria-invalid={errors.terms ? true : undefined}
+              aria-describedby={errors.terms ? "terms-error" : undefined}
+            />
+            <Label htmlFor="terms" className="block text-sm leading-5 font-normal">
+              I agree to the{" "}
+              <a href="/terms" {...LEGAL_LINK}>
+                Terms of Service
+              </a>
+              ,{" "}
+              <a href="/privacy" {...LEGAL_LINK}>
+                Privacy Policy
+              </a>{" "}
+              and{" "}
+              <a href="/acceptable-use" {...LEGAL_LINK}>
+                Acceptable Use Policy
+              </a>
+              .
+            </Label>
+          </div>
+          {errors.terms && (
+            <p id="terms-error" className="text-sm text-destructive">
+              {errors.terms}
+            </p>
+          )}
         </div>
-      ))}
-      <div className="flex items-start gap-2">
-        <Checkbox
-          id="terms"
-          checked={accepted}
-          onCheckedChange={(checked) => setAccepted(checked === true)}
-        />
-        <Label htmlFor="terms" className="block leading-5 font-normal">
-          I agree to the{" "}
-          <Link href="/terms" {...LEGAL_LINK}>
-            Terms of Service
-          </Link>
-          ,{" "}
-          <Link href="/privacy" {...LEGAL_LINK}>
-            Privacy Policy
-          </Link>{" "}
-          and{" "}
-          <Link href="/acceptable-use" {...LEGAL_LINK}>
-            Acceptable Use Policy
-          </Link>
-          .
-        </Label>
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <Button type="submit" disabled={pending}>
-        {pending ? "Creating account…" : "Create account"}
-      </Button>
+      </fieldset>
+      <SubmitButton pending={pending} label="Create account" busy="Creating account…" />
     </form>
   );
 }

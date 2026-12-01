@@ -77,7 +77,12 @@ export const auth = betterAuth({
     sendOnSignIn: true,
     autoSignInAfterVerification: true,
     expiresIn: 60 * 60 * 24,
-    sendVerificationEmail: async ({ user, url }) => sendEmail(verifyEmailMessage(user, url)),
+    sendVerificationEmail: async ({ user, url }) => {
+      // Every link lands on the result page, including those re-sent by a login attempt.
+      const link = new URL(url);
+      link.searchParams.set("callbackURL", "/verify-email/result");
+      await sendEmail(verifyEmailMessage(user, link.toString()));
+    },
   },
   session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
   rateLimit: {

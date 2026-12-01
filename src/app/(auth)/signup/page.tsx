@@ -1,10 +1,24 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { AuthCard, AuthLink } from "@/components/auth/auth-ui";
 import { SignupForm } from "@/components/auth/signup-form";
+import { getSession } from "@/server/session";
 
-export default function SignupPage() {
+export const metadata: Metadata = { title: "Create your account" };
+
+export default async function SignupPage() {
+  if (await getSession()) redirect("/app");
   return (
-    <main className="mx-auto flex w-full max-w-sm flex-col gap-6 p-6">
-      <h1 className="text-xl font-semibold">Create your Outlead account</h1>
+    <AuthCard
+      title="Create your Outlead account"
+      subtitle="Find leads and run AI outreach from one place."
+      footer={
+        <>
+          Already have an account? <AuthLink href="/login">Log in</AuthLink>
+        </>
+      }
+    >
       <SignupForm />
-    </main>
+    </AuthCard>
   );
 }

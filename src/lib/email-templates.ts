@@ -9,7 +9,10 @@ export const esc = (s: string) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
-/** `heading`, `button.label` and `reason` are fixed copy; `bodyHtml` must already be escaped. */
+const FONT = "font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;";
+const FOOTER = "Outlead by Design Khan · [Postal address to be added]";
+
+/** `heading`, `button.label` and `reason` are fixed copy or escaped here; `bodyHtml` must already be escaped. */
 export function renderEmailLayout({
   heading,
   bodyHtml,
@@ -21,15 +24,30 @@ export function renderEmailLayout({
   button?: { label: string; url: string };
   reason: string;
 }): string {
-  const cta = button ? `<p><a href="${esc(button.url)}">${esc(button.label)}</a></p>` : "";
+  const cta = button
+    ? `<p style="margin:24px 0 0;"><a href="${esc(button.url)}" style="display:inline-block;background:#047857;color:#FFFFFF;font-size:16px;font-weight:600;text-decoration:none;padding:12px 24px;border-radius:8px;">${esc(button.label)}</a></p>
+<p style="margin:24px 0 0;font-size:14px;line-height:1.5;color:#71717A;">Button not working? Paste this link into your browser:<br><a href="${esc(button.url)}" style="color:#047857;word-break:break-all;">${esc(button.url)}</a></p>`
+    : "";
   return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>${esc(heading)}</title></head>
-<body>
-<h1>${esc(heading)}</h1>
-${bodyHtml}
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(heading)}</title></head>
+<body style="margin:0;padding:0;background:#FAFAFA;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FAFAFA;${FONT}">
+<tr><td align="center" style="padding:32px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFFFF;border:1px solid #E4E4E7;border-radius:12px;">
+<tr><td align="left" style="padding:32px;${FONT}">
+<table role="presentation" cellpadding="0" cellspacing="0"><tr>
+<td width="24" height="24" align="center" style="background:#047857;border-radius:6px;color:#FFFFFF;font-size:14px;font-weight:600;">O</td>
+<td style="padding-left:8px;font-size:16px;font-weight:600;color:#18181B;">Outlead</td>
+</tr></table>
+<h1 style="margin:32px 0 0;font-size:24px;font-weight:600;line-height:1.25;color:#18181B;">${esc(heading)}</h1>
+<div style="margin-top:16px;font-size:16px;line-height:1.5;color:#3F3F46;word-break:break-word;">${bodyHtml}</div>
 ${cta}
-<p><small>${esc(reason)}</small></p>
+</td></tr>
+</table>
+<p style="margin:24px 0 0;font-size:14px;line-height:1.5;color:#71717A;">${FOOTER}<br>${esc(reason)}</p>
+</td></tr>
+</table>
 </body>
 </html>`;
 }
@@ -44,11 +62,11 @@ function linkMessage(
     subject: copy.subject,
     html: renderEmailLayout({
       heading: copy.heading,
-      bodyHtml: `<p>${esc(copy.body)}</p>`,
+      bodyHtml: `<p style="margin:0;">${esc(copy.body)}</p>`,
       button: { label: copy.button, url },
       reason: copy.reason,
     }),
-    text: `${copy.heading}\n\n${copy.body}\n\n${copy.button}: ${url}\n\n${copy.reason}`,
+    text: `${copy.heading}\n\n${copy.body}\n\n${copy.button}: ${url}\n\n${FOOTER}\n${copy.reason}`,
   };
 }
 
