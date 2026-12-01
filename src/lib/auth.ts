@@ -6,10 +6,9 @@ import { nextCookies } from "better-auth/next-js";
 import { haveIBeenPwned } from "better-auth/plugins";
 import { z } from "zod";
 import { POLICY_VERSION } from "@/content/legal/version";
-import { eq } from "drizzle-orm";
 import { db } from "@/db";
+import { ensureAccount } from "@/db/ensure-account";
 import * as schema from "@/db/schema";
-import { accounts, wallets } from "@/db/schema";
 import { sendEmail } from "@/lib/email";
 import { resetEmailMessage, verifyEmailMessage } from "@/lib/email-templates";
 
@@ -100,17 +99,7 @@ export const auth = betterAuth({
       create: {
         // Every user gets one tenant account and one empty wallet. Safe to repeat.
         after: async (user) => {
-          await db.transaction(async (tx) => {
-            await tx
-              .insert(accounts)
-              .values({ ownerUserId: user.id })
-              .onConflictDoNothing({ target: accounts.ownerUserId });
-            const [account] = await tx
-              .select({ id: accounts.id })
-              .from(accounts)
-              .where(eq(accounts.ownerUserId, user.id));
-            await tx.insert(wallets).values({ accountId: account.id }).onConflictDoNothing();
-          });
+          await ensureAccount(user.id);
         },
       },
     },

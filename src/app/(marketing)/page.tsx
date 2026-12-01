@@ -50,7 +50,7 @@ const FEATURES = [
 const FAQ: [string, ReactNode][] = [
   [
     "How do credits work?",
-    "Outlead is a monthly subscription plus usage credits. Searches, email lookups and sent emails use credits, and you see the cost before any paid action. Credits are non-refundable once purchased.",
+    "Outlead is pay as you go: you buy usage credits, and searches, email and phone lookups and sent emails use them. Credits are non-refundable once purchased.",
   ],
   [
     "Will my emails land in the inbox?",
@@ -75,8 +75,8 @@ const FAQ: [string, ReactNode][] = [
     </>,
   ],
   [
-    "Can I cancel anytime?",
-    "Yes. Your subscription stays active until the end of the current billing period, then stops.",
+    "How do I pay?",
+    "Buy usage credits when you need them. Any platform fee is agreed with you separately.",
   ],
 ];
 

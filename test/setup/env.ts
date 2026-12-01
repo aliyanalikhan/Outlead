@@ -13,4 +13,7 @@ Object.assign(process.env, {
   HIBP: "off",
   EMAIL_FROM: "Outlead <no-reply@outlead.designkhan.com>",
   DEMO_INBOX: "demo-inbox@example.test",
+  PADDLE_ENVIRONMENT: "sandbox",
+  PADDLE_API_KEY: "pdl_sdbx_test_only",
+  PADDLE_WEBHOOK_SECRET: "pdl_ntfset_test_only",
 });

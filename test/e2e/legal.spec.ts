@@ -28,7 +28,7 @@ for (const [path, title] of PAGES) {
 test("the documents say what they must", async ({ page }) => {
   await page.goto("/terms");
   await expect(
-    page.getByText("Usage credits are non-refundable once purchased. You can cancel your subscription"),
+    page.getByText("Usage credits are non-refundable once purchased."),
   ).toBeVisible();
   await page.goto("/acceptable-use");
   for (const word of ["Spam", "gambling", "adult", "crypto", "weapons", "drugs", "phishing", "opt-out"]) {

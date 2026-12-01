@@ -83,6 +83,7 @@ export const walletLedger = pgTable(
     refType: text("ref_type"),
     refId: text("ref_id"),
     createdBy: text("created_by"),
+    paidMinor: micros("paid_minor"), // top-ups only: what Paddle charged, in minor currency units
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [
@@ -155,3 +156,38 @@ export const requestCounters = pgTable("request_counters", {
   count: integer("count").notNull(),
   expiresAt: ts("expires_at").notNull(),
 }).enableRLS();
+
+// Mirrors of Paddle state, written only from verified webhooks.
+// occurred_at is the event time: an older event never overwrites a newer one.
+const eventTime = (name: string) => timestamp(name, { withTimezone: true, mode: "string" });
+
+export const customers = pgTable(
+  "customers",
+  {
+    customerId: text("customer_id").primaryKey(), // Paddle ctm_ id
+    email: text("email"), // null until a customer event arrives
+    occurredAt: eventTime("occurred_at").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("customers_email_idx").on(sql`lower(${t.email})`)],
+).enableRLS();
+
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    subscriptionId: text("subscription_id").primaryKey(), // Paddle sub_ id
+    customerId: text("customer_id")
+      .notNull()
+      .references(() => customers.customerId),
+    status: text("status").notNull(), // no CHECK: a new Paddle status must not break delivery
+    priceId: text("price_id").notNull(),
+    productId: text("product_id").notNull(),
+    scheduledChangeAction: text("scheduled_change_action"),
+    scheduledChangeAt: eventTime("scheduled_change_at"),
+    occurredAt: eventTime("occurred_at").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("subscriptions_customer_idx").on(t.customerId)],
+).enableRLS();

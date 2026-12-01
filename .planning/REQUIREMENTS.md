@@ -1,3 +1,5 @@
+> **Decision, 2026-12-01:** pricing is **pay as you go only** (one-time usage-credit packs). The $200/month platform fee is billed to the client outside the app; in the app, credits pay for every paid API service at cost plus 20% (price_book), and rates are not shown. This replaces the subscription wording below.
+
 # Requirements: Outlead
 
 **Defined:** 2026-11-30

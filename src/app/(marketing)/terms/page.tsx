@@ -45,16 +45,17 @@ const sections: LegalSection[] = [
   },
   {
     id: "billing",
-    heading: "Subscription and usage credits",
+    heading: "Pay as you go and usage credits",
     body: (
       <>
         <p>
-          Outlead is a monthly subscription plus usage credits. Paddle sells both to you as merchant of
-          record, and Paddle&apos;s buyer terms apply to the payment.
+          Searches, lookups and emails are paid for as you go with usage credits. Any platform fee is agreed with you separately
+          and is not charged through Outlead. Paddle sells credits to you as merchant of record, and
+          Paddle&apos;s buyer terms apply to that payment.
         </p>
+        <p>Usage credits are non-refundable once purchased.</p>
         <p>
-          Usage credits are non-refundable once purchased. You can cancel your subscription at any time; it
-          stays active until the end of the current billing period.
+          If a payment is refunded or charged back, the matching credits are removed from your account.
         </p>
         <p>
           Usage credits only pay for Outlead features. They have no cash value and cannot be transferred to

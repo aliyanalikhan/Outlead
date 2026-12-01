@@ -20,7 +20,7 @@ export const navItems: NavItem[] = [
     locked: true,
     emptyTitle: "Find your next customers",
     emptyBody:
-      "Search hundreds of millions of B2B contacts and companies, find their emails, and save them into lists. Subscribe to start searching.",
+      "Search hundreds of millions of B2B contacts and companies, find their emails, and save them into lists. Buy credits to start searching.",
   },
   {
     slug: "campaigns",
@@ -30,7 +30,7 @@ export const navItems: NavItem[] = [
     locked: true,
     emptyTitle: "Launch AI campaigns",
     emptyBody:
-      "Outlead writes and sends personal cold emails to the leads you choose. Subscribe to create your first campaign.",
+      "Outlead writes and sends personal cold emails to the leads you choose. Buy credits to create your first campaign.",
   },
   {
     slug: "inbox",
@@ -40,7 +40,7 @@ export const navItems: NavItem[] = [
     locked: true,
     emptyTitle: "All your replies in one place",
     emptyBody:
-      "Replies from every campaign land here, with hot leads flagged for follow-up. Subscribe to start getting replies.",
+      "Replies from every campaign land here, with hot leads flagged for follow-up. Buy credits to start getting replies.",
   },
   {
     slug: "analytics",
@@ -50,7 +50,7 @@ export const navItems: NavItem[] = [
     locked: true,
     emptyTitle: "See what's working",
     emptyBody:
-      "Track emails sent, replies, hot leads and credit spend for every campaign. Subscribe to see your numbers.",
+      "Track emails sent, replies, hot leads and credit spend for every campaign. Buy credits to see your numbers.",
   },
   { slug: "billing", label: "Billing", href: "/app/billing", icon: CreditCard },
   { slug: "settings", label: "Settings", href: "/app/settings", icon: Settings },

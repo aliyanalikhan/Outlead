@@ -1,25 +1,60 @@
+import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { PageTitle } from "@/components/app-shell/page-title";
+import { FormAlert } from "@/components/auth/auth-ui";
+import { TopUp } from "@/components/billing/top-up";
 import { Button } from "@/components/ui/button";
+import { db } from "@/db";
+import { ensureAccount } from "@/db/ensure-account";
+import { wallets } from "@/db/schema";
+import { billingFor } from "@/server/billing/access";
+import { openBillingPortal } from "@/server/billing/portal-action";
+import { paddleConfig } from "@/server/paddle-config";
 import { requireUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Billing" };
 
-export default async function BillingPage() {
-  await requireUser();
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+export default async function BillingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ portal?: string | string[] }>;
+}) {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  const [wallet] = await db.select().from(wallets).where(eq(wallets.accountId, accountId));
+  const billing = await billingFor(user);
+  const failed = (await searchParams).portal === "error";
   return (
     <>
       <PageTitle>Billing</PageTitle>
-      <div className="rounded-[12px] border bg-card p-6">
-        <p className="text-sm font-semibold text-[#71717A]">Plan</p>
-        <p className="text-base font-semibold">No active subscription</p>
-        <p className="mt-2 mb-4 text-sm text-[#52525B]">
-          Online checkout is coming soon. Book a demo and we&apos;ll get your account set up.
-        </p>
-        <Button asChild variant="outline">
-          <Link href="/#demo">Book a demo</Link>
-        </Button>
+      <div className="flex flex-col gap-4 rounded-[12px] border bg-card p-6">
+        {failed && (
+          <FormAlert message="We couldn't open the billing portal. Please try again in a moment." />
+        )}
+        <div>
+          <p className="text-sm font-semibold tracking-wide text-[#71717A] uppercase">Balance</p>
+          <p className="text-2xl leading-[30px] font-semibold">
+            {usd.format((wallet.balanceMicros - wallet.heldMicros) / 1_000_000)}
+          </p>
+        </div>
+        <div>
+          <h2 className="text-base font-semibold">Prepaid</h2>
+          <p className="text-sm text-[#52525B]">
+            Top up when you need to. Credits are non-refundable once purchased.
+          </p>
+        </div>
+        <div className="border-t pt-4">
+          <TopUp {...paddleConfig()} email={user.email} accountId={accountId} />
+        </div>
+        {billing && (
+          <form action={openBillingPortal}>
+            <Button type="submit" variant="outline">
+              Manage billing and invoices
+            </Button>
+          </form>
+        )}
       </div>
     </>
   );

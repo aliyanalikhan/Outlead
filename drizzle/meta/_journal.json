@@ -22,6 +22,48 @@
       "when": 1796107903384,
       "tag": "0002_ledger_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796110980747,
+      "tag": "0003_paddle_mirror",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796113062726,
+      "tag": "0004_ledger_paid",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796113734352,
+      "tag": "0005_email_price",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796114537660,
+      "tag": "0006_email_price_passthrough",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796115461551,
+      "tag": "0007_email_price_margin",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796116201887,
+      "tag": "0008_price_all_services",
+      "breakpoints": true
     }
   ]
 }

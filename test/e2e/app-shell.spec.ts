@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, signUpAndVerify, test, uniqueEmail } from "./helpers";
 
 const SECTIONS = ["Leads", "Campaigns", "Inbox", "Analytics", "Billing", "Settings"];
-const BANNER = "Subscribe to unlock Outlead";
+const BANNER = "Add credits to unlock Outlead";
 
 const userButton = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(name) });
 
@@ -31,10 +31,10 @@ test("every section is reachable, with logout available", async ({ page }) => {
     await shot(page, `app-${label.toLowerCase()}`);
   }
   await page.goto("/app/campaigns");
-  await page.getByRole("link", { name: "Subscribe to unlock" }).click();
-  await page.waitForURL((url) => url.pathname === "/app/billing");
-  await expect(page.getByText("No active subscription")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Book a demo" })).toHaveAttribute("href", "/#demo");
+  await expect(page.getByRole("link", { name: "Buy credits" })).toHaveAttribute("href", "/app/billing");
+  await page.goto("/app/billing");
+  await expect(page.getByText("$0.00", { exact: true })).toBeVisible();
+  await expect(page.getByRole("slider", { name: "Top-up amount" })).toBeVisible();
 });
 
 test("settings shows the sign-up values after a reload", async ({ page }) => {
