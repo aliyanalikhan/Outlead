@@ -87,12 +87,12 @@ Plans:
   4. Features stay locked unless the subscription is active. Every Explee project is provisioned with daily budget 0 and auto-manage OFF, and a drift sweep turns auto-manage back off. The governor runs every 5 minutes and inline on top-up, cancel and start. It keeps each project's daily budget at or below what the customer's credits cover, drops it to 0 when credits run out or the subscription goes past_due or cancelled, and restores it after a top-up. All of this is verified with live negative tests on the real Explee account
   5. Spend captured from Explee billing/usage during the day settles each customer's held credits, and a nightly job over a 7-day window records the drift between Outlead charges and Explee cost per customer
 
-**Plans:** 8 plans in 5 waves (02-CONTEXT.md decisions D-01 to D-21 override the criteria above where they differ)
+**Plans:** 1/8 plans executed in 5 waves (02-CONTEXT.md decisions D-01 to D-21 override the criteria above where they differ)
 
 Plans:
 **Wave 1**
 
-- [ ] 02-01-PLAN.md — Wave 1: commit the base, tracer (top-up restores the chosen budget), [BLOCKING] schema migration
+- [x] 02-01-PLAN.md — Wave 1: commit the base, tracer (top-up restores the chosen budget), [BLOCKING] schema migration
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -171,7 +171,7 @@ Phase 0 (owner gate) runs before or alongside Phase 1. Build phases run in numer
 |-------|----------------|--------|-----------|
 | 0. Business Approvals & Accounts | n/a (owner) | Not started | - |
 | 1. Platform Foundation | 5/7 | In Progress|  |
-| 2. Server Domain Layer | 0/8 | Not started | - |
+| 2. Server Domain Layer | 1/8 | In Progress|  |
 | 3. Customer Billing & Lead Data UI | 0/TBD | Not started | - |
 | 4. Customer Outreach & Inbox UI | 0/TBD | Not started | - |
 | 5. Admin, Analytics & Hardening | 0/TBD | Not started | - |

@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 1
-current_phase_name: Platform Foundation
+current_phase: 02
+current_phase_name: Server Domain Layer
 status: executing
-stopped_at: Phase 2 context gathered
-last_updated: "2026-12-01T12:23:51.337Z"
+stopped_at: Completed 02-01-PLAN.md
+last_updated: "2026-12-01T13:24:52.125Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 1 execution resumed (wave continue)
 progress:
   total_phases: 2
   completed_phases: 0
   total_plans: 15
-  completed_plans: 5
+  completed_plans: 6
 ---
 
 # Project State
@@ -23,16 +23,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-30)
 
 **Core value:** A paying customer can go from "enter my domain" to an AI campaign sending emails and replies landing in their inbox, with every action billed correctly against their own wallet and never against another customer.
-**Current focus:** Phase 1 — Platform Foundation
+**Current focus:** Phase 02 — Server Domain Layer
 
 ## Current Position
 
-Phase: 1 (Platform Foundation) — EXECUTING
-Plan: 6 of 7
+Phase: 02 (Server Domain Layer) — EXECUTING
+Plan: 2 of 8
 Status: Ready to execute
-Last activity: 2026-12-01 — Phase 1 execution resumed (wave continue)
+Last activity: 2026-12-01 — Phase 02 execution started
 
-Progress: [███████░░░] 71%
+Progress: [████░░░░░░] 40%
 
 ## Performance Metrics
 
@@ -54,6 +54,11 @@ Progress: [███████░░░] 71%
 - Trend: -
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 02 P01 | 59min | 4 tasks | 17 files |
 
 ## Accumulated Context
 
@@ -66,6 +71,9 @@ Recent decisions affecting current work:
 - [Roadmap]: The GATE-01..05 owner prerequisites form Phase 0, a sentinel phase with no code
 - [Roadmap]: No customer-facing campaign approve/start before the Phase 2 wallet reservation and spend governor are verified live; the campaign UI arrives in Phase 4
 - [Research]: Better Auth (not Supabase Auth); Neon (Vercel Marketplace, decided 2026-12-01, replaces Supabase) used as plain Postgres via Drizzle; the outreach spend lever is the project daily_budget_usd (not monthly-cap, which has a $500 minimum)
+- [Phase 02]: Recorded debt is stored on the wallet and paid inside the top-up transaction before the reservation is sized (D-15)
+- [Phase 02]: Chosen daily budget is stored apart from the budget in effect; stopped_for_credit dropped
+- [Phase 02]: A refused budget raise is taken back only on a certain refusal; 429 or unclear errors keep the record
 
 ### Pending Todos
 
@@ -80,6 +88,7 @@ None yet.
 - [Phase 3]: WAL-05 auto top-up depends on Paddle charging a saved card for a one-time pack; confirm during planning
 - [Phase 4]: Research flag: whether Explee rejects a person_id that isn't in the campaign; webhook availability on the bought plan; CAMP-10 sender name needs the Standard plan
 - [Abuse]: One abusive tenant can get the shared Explee org banned. Research suggests domain verification and manual approval of each customer's first campaign; neither is a v1 requirement yet
+- Phase 2: not for customers before plan 02-02 (saving the budget form while lowered overwrites the chosen budget; sync and form do not yet record the provider budget)
 
 ## Deferred Items
 
@@ -91,6 +100,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-12-01T11:09:49.631Z
-Stopped at: Phase 2 context gathered
-Resume file: .planning/phases/02-server-domain-layer/02-CONTEXT.md
+Last session: 2026-12-01T13:24:52.110Z
+Stopped at: Completed 02-01-PLAN.md
+Resume file: None
