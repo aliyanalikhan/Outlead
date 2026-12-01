@@ -1,0 +1,157 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  bigserial,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { user } from "./auth-schema";
+
+// Money is whole micro-USD (exact up to about $9B). Never floats.
+const micros = (name: string) => bigint(name, { mode: "number" });
+const ts = (name: string) => timestamp(name, { withTimezone: true });
+
+/** Tenant anchor: one user is one account in v1. */
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerUserId: uuid("owner_user_id")
+      .notNull()
+      .unique()
+      .references(() => user.id, { onDelete: "restrict" }),
+    status: text("status").notNull().default("active"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [check("accounts_status_chk", sql`${t.status} in ('active','suspended')`)],
+).enableRLS();
+
+/** Which upstream project belongs to which account. */
+export const expleeProjects = pgTable(
+  "explee_projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id),
+    expleeProjectId: integer("explee_project_id").unique(), // null until Explee returns it
+    domain: text("domain").notNull().unique(),
+    status: text("status").notNull().default("creating"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("explee_projects_status_chk", sql`${t.status} in ('creating','ready','failed','suspended')`),
+    index("explee_projects_account_idx").on(t.accountId),
+  ],
+).enableRLS();
+
+export const wallets = pgTable(
+  "wallets",
+  {
+    accountId: uuid("account_id")
+      .primaryKey()
+      .references(() => accounts.id),
+    balanceMicros: micros("balance_micros").notNull().default(0),
+    heldMicros: micros("held_micros").notNull().default(0),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("wallets_held_nonneg", sql`${t.heldMicros} >= 0`),
+    check("wallets_available_nonneg", sql`${t.balanceMicros} - ${t.heldMicros} >= 0`),
+  ],
+).enableRLS();
+
+/** Append-only: a trigger refuses UPDATE and DELETE. */
+export const walletLedger = pgTable(
+  "wallet_ledger",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id),
+    entryType: text("entry_type").notNull(),
+    amountMicros: micros("amount_micros").notNull(), // signed
+    idempotencyKey: text("idempotency_key").notNull().unique(),
+    refType: text("ref_type"),
+    refId: text("ref_id"),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "wallet_ledger_type_chk",
+      sql`${t.entryType} in ('topup','capture','refund','chargeback','adjustment','promo')`,
+    ),
+    check("wallet_ledger_nonzero", sql`${t.amountMicros} <> 0`),
+    index("wallet_ledger_account_idx").on(t.accountId, t.createdAt),
+  ],
+).enableRLS();
+
+export const priceBook = pgTable(
+  "price_book",
+  {
+    action: text("action").notNull(),
+    effectiveFrom: ts("effective_from").notNull(),
+    expleeUnitCostMicros: micros("explee_unit_cost_micros").notNull(),
+    markupBps: integer("markup_bps").notNull(),
+    customerUnitPriceMicros: micros("customer_unit_price_micros").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.action, t.effectiveFrom] }),
+    check(
+      "price_book_nonneg",
+      sql`${t.expleeUnitCostMicros} >= 0 and ${t.markupBps} >= 0 and ${t.customerUnitPriceMicros} >= 0`,
+    ),
+  ],
+).enableRLS();
+
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").notNull().default({}),
+    status: text("status").notNull().default("queued"),
+    runAt: ts("run_at").notNull().defaultNow(),
+    lockedUntil: ts("locked_until"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    lastError: text("last_error"),
+    dedupeKey: text("dedupe_key").unique(), // NULLs never conflict
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("jobs_status_chk", sql`${t.status} in ('queued','running','done','dead')`),
+    index("jobs_due_idx").on(t.status, t.runAt),
+  ],
+).enableRLS();
+
+export const webhookEvents = pgTable(
+  "webhook_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    provider: text("provider").notNull(),
+    eventId: text("event_id").notNull(),
+    rawBody: text("raw_body").notNull(), // text, not jsonb: exact bytes allow re-verification
+    receivedAt: ts("received_at").notNull().defaultNow(),
+    processedAt: ts("processed_at"),
+    error: text("error"),
+  },
+  (t) => [unique("webhook_events_provider_event_uq").on(t.provider, t.eventId)],
+).enableRLS();
+
+/** App rate limits (demo form). */
+export const requestCounters = pgTable("request_counters", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  expiresAt: ts("expires_at").notNull(),
+}).enableRLS();
