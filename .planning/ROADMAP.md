@@ -181,11 +181,11 @@ Phase 0 (owner gate) runs before or alongside Phase 1. Build phases run in numer
 **Goal:** Restyle the customer app from the design template in `Outleas website redesign/` (a visual template only: no pricing copy, no promises, current prices unchanged) and connect the Explee agent features: business analysis with suggested campaigns, a "Review before sending" step (project budget stays 0 until the customer approves, inside Explee's ~12h auto-approve window), setup pages (company profile, targeting, sending schedule, auto-replies, email sequence), inbox and sent, on Explee's default shared mailboxes. Spend still goes through the tenant-guarded gateway and the customer's wallet.
 **Requirements**: UI6-01, UI6-02, UI6-03, UI6-04, AGT6-01, AGT6-02, AGT6-03, AGT6-04, AGT6-05, AGT6-06, AGT6-07, AGT6-08, AGT6-09, AGT6-10, AGT6-11 (defined in 06-COVERAGE.md)
 **Depends on:** Phase 5
-**Plans:** 7 plans
+**Plans:** 1/7 plans executed
 
 Plans:
 
-- [ ] 06-01-PLAN.md — Light theme (Geist, Geist Mono) and the new app shell: grouped sidebar, top bar with credit, locks that follow the account (wave 1)
+- [x] 06-01-PLAN.md — Light theme (Geist, Geist Mono) and the new app shell: grouped sidebar, top bar with credit, locks that follow the account (wave 1)
 - [ ] 06-02-PLAN.md — Review before sending, money-safe core: project gate at budget 0, Approve through the wallet hold and spend governor, safe Find leads and Resume, gateway reads for the review screen, owner's live check script (wave 1)
 - [ ] 06-03-PLAN.md — Setup backend: company profile table and fold into instructions, real campaign update fields, My copy, auto-reply settings, Server Actions (wave 2)
 - [ ] 06-04-PLAN.md — Overview with analysis state and real KPIs, Campaigns list, campaign page with stage tracker and review panel (wave 2)
