@@ -3,6 +3,8 @@ import { expect, signUpAndVerify, test, uniqueEmail } from "./helpers";
 
 const SECTIONS = ["Leads", "Campaigns", "Inbox", "Analytics", "Billing", "Settings"];
 const BANNER = "Add credits to unlock Outlead";
+// Billing, Inbox and Analytics are real pages (Phases 2-5) and do not carry the locked-page banner.
+const NO_BANNER = ["Billing", "Inbox", "Analytics"];
 
 const userButton = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(name) });
 
@@ -19,14 +21,15 @@ test("a new user lands on the locked Leads page", async ({ page }) => {
 });
 
 test("every section is reachable, with logout available", async ({ page }) => {
+  test.setTimeout(90_000); // eleven page loads against a remote database
   const account = await signUpAndVerify(page, { name: "Shell Person" });
   for (const label of SECTIONS) {
     const path = `/app/${label.toLowerCase()}`;
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: label })).toBeVisible();
-    await expect(page.getByText(BANNER)).toHaveCount(label === "Billing" ? 0 : 1);
+    await expect(page.getByText(BANNER)).toHaveCount(NO_BANNER.includes(label) ? 0 : 1);
     await expect(page.locator('nav[aria-label="App"] a[aria-current="page"]')).toHaveAttribute("href", path);
-    await expect(page.getByLabel("Locked")).toHaveCount(4);
+    await expect(page.getByLabel("Locked")).toHaveCount(10);
     await expect(userButton(page, account.name)).toBeVisible();
     await shot(page, `app-${label.toLowerCase()}`);
   }
@@ -35,6 +38,30 @@ test("every section is reachable, with logout available", async ({ page }) => {
   await page.goto("/app/billing");
   await expect(page.getByText("$0.00", { exact: true })).toBeVisible();
   await expect(page.getByRole("slider", { name: "Top-up amount" })).toBeVisible();
+});
+
+test("the grouped nav and the credit top bar are in the shell", async ({ page }) => {
+  await signUpAndVerify(page);
+  await page.goto("/app/settings");
+  const nav = page.locator('nav[aria-label="App"]');
+  const links: Record<string, string> = {
+    Overview: "/app",
+    Sent: "/app/sent",
+    "Company profile": "/app/setup/company",
+    Targeting: "/app/setup/targeting",
+    Schedule: "/app/setup/schedule",
+    "Auto-replies": "/app/setup/auto-replies",
+    "Email sequence": "/app/setup/email",
+  };
+  for (const [name, href] of Object.entries(links)) {
+    await expect(nav.getByRole("link", { name: new RegExp(`^${name}`) })).toHaveAttribute("href", href);
+  }
+  // The phone bar and the desktop bar are both in the DOM; only one is visible.
+  await expect(page.getByText("Credit: $0.00").locator("visible=true")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Top up" }).locator("visible=true")).toHaveAttribute(
+    "href",
+    "/app/billing",
+  );
 });
 
 test("settings shows the sign-up values after a reload", async ({ page }) => {
