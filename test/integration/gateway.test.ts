@@ -13,6 +13,10 @@ let accountB: string;
 let projectBId: string;
 const calls: { method: string; path: string; body?: unknown }[] = [];
 const provider = vi.fn<typeof fetch>();
+let projectAId: string;
+/** The fake provider's status read per campaign. */
+let statuses: Record<number, Record<string, unknown>>;
+let previewFails = false;
 
 beforeEach(async () => {
   await truncateAll();
@@ -33,10 +37,18 @@ beforeEach(async () => {
   await pool.query(
     `insert into price_book values ('email_send', now() - interval '1 day', 1000000, 2000, 1200000)`,
   );
-  await pool.query(
-    `insert into explee_projects (account_id, domain, status, explee_project_id) values ($1, 'a.com', 'ready', 7)`,
+  const resA = await pool.query(
+    `insert into explee_projects (account_id, domain, status, explee_project_id) values ($1, 'a.com', 'ready', 7) returning id`,
     [accountA],
   );
+  projectAId = resA.rows[0].id;
+  previewFails = false;
+  statuses = {
+    101: { state: "sending", sending_now: true, label: "Provider label", detail: "Provider detail", message: "Provider message", allowed_actions: ["stop", "archive", "bogus"] },
+    102: { state: "awaiting_review", sending_now: false, message: "m", allowed_actions: ["approve", "stop"] },
+    103: { state: "not_started", sending_now: false, message: "m", allowed_actions: ["start", "archive"] },
+    104: { state: "paused", sending_now: false, message: "m", allowed_actions: ["start", "archive"], schedule_resumes_on: "2030-01-05" },
+  };
   const resB = await pool.query(
     `insert into explee_projects (account_id, domain, status, explee_project_id) values ($1, 'b.com', 'ready', 999) returning id`,
     [accountB],
@@ -56,6 +68,42 @@ beforeEach(async () => {
           { id: 101, project_id: 7, name: "A1", status: "outreach", daily_limit_usd: 10 },
           { id: 202, project_id: 999, name: "B1", status: "outreach", daily_limit_usd: 10 },
           { id: 102, project_id: 7, name: "A2", status: "review", daily_limit_usd: null },
+          { id: 103, project_id: 7, name: "A3", status: "discovery", daily_limit_usd: null },
+          { id: 104, project_id: 7, name: "A4", status: "listening", daily_limit_usd: null },
+        ],
+      });
+    }
+    const statusMatch = /^\/autogtm\/campaigns\/(\d+)\/status$/.exec(path);
+    if (statusMatch) return Response.json({ campaign_id: Number(statusMatch[1]), ...statuses[Number(statusMatch[1])] });
+    if (path === "/autogtm/campaigns/101" && method === "GET") {
+      return Response.json({
+        id: 101, project_id: 7, name: "A1", status: "outreach", status_reason: null, daily_limit_usd: 10,
+        target_url: "https://a.com", offer: "Sell things", customer_problem: null, target_role: "VP Sales",
+        target_geography: "US", target_company_size: "50-200", positive_criteria: ["b2b"], negative_criteria: [],
+        example_clients: ["x.com"], keywords: "crm", instructions: "Be brief", followup_instructions: "", language: "en",
+        reply_instructions: "", schedule: { days: ["mon", "tue"], use_system_schedule: false, timezone: "UTC", working_hours: "9-17" },
+        followups: { max_touches: 3 }, targeting_editable: true,
+      });
+    }
+    if (/^\/autogtm\/campaigns\/\d+\/my-copy\/preview$/.test(path)) {
+      if (previewFails) return Response.json({}, { status: 500 });
+      return Response.json({
+        campaign_id: 102,
+        emails: [
+          { lead_id: "l1", lead_first_name: "Pat", lead_last_name: "Lee", lead_company: "Acme", subject: "Hi", body: "Hello Pat", sender_name: "Sam", error: null },
+          { lead_id: "l2", error: { code: "render_later", message: "Provider message" } },
+          { lead_id: "l3", error: { code: "something else", message: "x" } },
+        ],
+      });
+    }
+    if (path.startsWith("/autogtm/projects/7/analytics")) {
+      return Response.json({
+        project_id: 7, period: "7d", total_emails_sent: 30, total_replies: 3, total_auto_replies: 1,
+        overall_reply_rate_pct: 10, total_hot_leads: 2, total_spend_usd: 4,
+        campaigns: [
+          { campaign_id: 101, name: "A1", status: "outreach", status_reason: null, emails_sent: 20, total_replies: 2, reply_rate_pct: 10, hot_leads: 1, spend_usd: 2, daily_budget_usd: 5, leads_pool_used: 20, leads_pool_total: 100, leads_pool_pending: 80, collected_leads_total: 120 },
+          { campaign_id: 102, name: "A2", status: "review", status_reason: null, emails_sent: 0, total_replies: 0, reply_rate_pct: 0, hot_leads: 0, spend_usd: 0, daily_budget_usd: 0, leads_pool_used: 0, leads_pool_total: 50, leads_pool_pending: 50, collected_leads_total: 60 },
+          { campaign_id: 202, name: "B1", status: "outreach", status_reason: null, emails_sent: 10, total_replies: 1, reply_rate_pct: 10, hot_leads: 1, spend_usd: 2, daily_budget_usd: 5, leads_pool_used: 1, leads_pool_total: 1, leads_pool_pending: 0, collected_leads_total: 1 },
         ],
       });
     }
@@ -116,7 +164,7 @@ const cases: Record<keyof typeof gateway, () => Promise<unknown>> = {
   getProject: () => gateway.getProject(accountA, projectBId),
   listCampaigns: async () => {
     const list = await gateway.listCampaigns(accountA);
-    expect(list.map((c) => c.id)).toEqual([101, 102]);
+    expect(list.map((c) => c.id)).toEqual([101, 102, 103, 104]);
     throw new NotFound();
   },
   getCampaign: () => gateway.getCampaign(accountA, 202),
@@ -142,11 +190,21 @@ const cases: Record<keyof typeof gateway, () => Promise<unknown>> = {
   previewCampaignEmail: () => gateway.previewCampaignEmail(accountA, 202),
   importCampaignLeads: () => gateway.importCampaignLeads(accountA, 202, [{ email: "a@b.com" }]),
   updateLead: () => gateway.updateLead(accountA, 202, "p1", { note: "hi" }),
+  getCampaignStatus: () => gateway.getCampaignStatus(accountA, 202),
+  startSearch: () => gateway.startSearch(accountA, 202),
+  resumeCampaign: () => gateway.resumeCampaign(accountA, 202),
+  approveCampaign: () => gateway.approveCampaign(accountA, 202, 10),
+  getCampaignReview: () => gateway.getCampaignReview(accountA, 202),
   getCampaignAnalytics: async () => {
     const res = await gateway.getCampaignAnalytics(accountA, "7d");
     expect(res.campaigns.every((c) => c.campaignId !== 202)).toBe(true);
     throw new NotFound();
   },
+  getMyCopy: () => gateway.getMyCopy(accountA, 202),
+  updateMyCopy: () => gateway.updateMyCopy(accountA, 202, { subject: "Hi" }),
+  setMyCopySource: () => gateway.setMyCopySource(accountA, 202, "campaign"),
+  getAutoReply: () => gateway.getAutoReply(accountA, 202),
+  updateAutoReply: () => gateway.updateAutoReply(accountA, 202, { autoReplyEnabled: true }),
 };
 
 describe("gateway cross-tenant isolation", () => {
@@ -225,5 +283,114 @@ describe("gateway operations", () => {
 
     provider.mockResolvedValueOnce(Response.json({ message: "Explee internal" }, { status: 500 }));
     await expect(gateway.listCampaigns(accountA)).rejects.toThrow("Something went wrong");
+  });
+});
+
+const writes = () => calls.filter((c) => c.method !== "GET");
+const review = async (id: number) =>
+  (await pool.query("select first_seen_at, approved_at from campaign_reviews where explee_campaign_id = $1", [id])).rows;
+
+describe("review gateway reads", () => {
+  it("returns state copy and known actions only, never provider text", async () => {
+    const res = await gateway.getCampaignStatus(accountA, 101);
+    expect(res).toMatchObject({ state: "sending", label: "Sending", sendingNow: true, allowedActions: ["stop", "archive"] });
+    expect(JSON.stringify(res)).not.toMatch(/Provider/);
+
+    statuses[101] = { state: "something_new", label: "Provider label", allowed_actions: [] };
+    expect(await gateway.getCampaignStatus(accountA, 101)).toMatchObject({ label: "Status unavailable", detail: "" });
+  });
+
+  it("starts the lead search only when the provider lists start, whatever the budget", async () => {
+    await gateway.startSearch(accountA, 103);
+    expect(writes().map((c) => c.path)).toEqual(["/autogtm/campaigns/103/start"]);
+
+    calls.length = 0;
+    statuses[103] = { state: "zero_budget", sending_now: false, message: "m", allowed_actions: ["archive"] };
+    await expect(gateway.startSearch(accountA, 103)).rejects.toThrow("Set a daily budget");
+    expect(writes()).toEqual([]);
+
+    await expect(gateway.startSearch(accountA, 102)).rejects.toBeInstanceOf(GatewayError);
+    expect(writes()).toEqual([]);
+  });
+
+  it("resumes only an approved campaign with a budget above 0 on an open gate", async () => {
+    await expect(gateway.resumeCampaign(accountA, 104)).rejects.toBeInstanceOf(GatewayError);
+    await pool.query(
+      "insert into campaign_reviews (project_id, explee_campaign_id, approved_at) values ($1, 104, now())",
+      [projectAId],
+    );
+    await expect(gateway.resumeCampaign(accountA, 104)).rejects.toThrow("daily budget");
+    await pool.query("update explee_projects set daily_budget_usd = 5 where id = $1", [projectAId]);
+    await pool.query("update explee_projects set review_gate = true where id = $1", [projectAId]);
+    await expect(gateway.resumeCampaign(accountA, 104)).rejects.toBeInstanceOf(GatewayError);
+    expect(writes()).toEqual([]);
+
+    await pool.query("update explee_projects set review_gate = false where id = $1", [projectAId]);
+    await gateway.resumeCampaign(accountA, 104);
+    expect(writes().map((c) => c.path)).toEqual(["/autogtm/campaigns/104/start"]);
+  });
+
+  it("no longer starts a campaign through the generic action", async () => {
+    await expect(gateway.campaignAction(accountA, 101, "start" as "stop")).rejects.toBeInstanceOf(GatewayError);
+    expect(writes()).toEqual([]);
+    for (const action of ["stop", "archive", "unarchive"] as const) await gateway.campaignAction(accountA, 101, action);
+    expect(writes()).toHaveLength(3);
+  });
+
+  it("reads the definition with arrays always arrays", async () => {
+    const res = await gateway.getCampaign(accountA, 101);
+    expect(res).toMatchObject({
+      id: 101,
+      targetingEditable: true,
+      definition: { offer: "Sell things", customerProblem: null, targetRole: "VP Sales", positiveCriteria: ["b2b"], negativeCriteria: [] },
+      brief: { instructions: "Be brief", language: "en" },
+      schedule: { days: ["mon", "tue"], useSystemSchedule: false, timezone: "UTC", workingHours: "9-17" },
+    });
+  });
+
+  it("reads sample emails from the my-copy path with known error codes only", async () => {
+    const res = await gateway.previewCampaignEmail(accountA, 102);
+    expect(calls.some((c) => c.path === "/autogtm/campaigns/102/my-copy/preview")).toBe(true);
+    expect(res.emails.map((e) => e.error)).toEqual([null, "render_later", null]);
+    expect(res.emails[0]).toMatchObject({ leadFirstName: "Pat", subject: "Hi", senderName: "Sam" });
+  });
+
+  it("reads the project analytics and keeps only this tenant's campaigns", async () => {
+    const res = await gateway.getCampaignAnalytics(accountA, "30d");
+    expect(calls.some((c) => c.path === "/autogtm/projects/7/analytics?period=30d")).toBe(true);
+    expect(res).toMatchObject({ emailsSent: 30, replies: 3, hotLeads: 2, replyRatePct: 10, autoReplies: 1 });
+    expect(res.campaigns.map((c) => c.campaignId)).toEqual([101, 102]);
+    expect(res.campaigns[0]).toMatchObject({ emailsSent: 20, status: "outreach", leadsPoolTotal: 100, collectedLeadsTotal: 120, leadsPoolUsed: 20 });
+  });
+
+  it("composes the review once, records first sight once and survives a failed preview", async () => {
+    const first = await gateway.getCampaignReview(accountA, 102);
+    expect(first).toMatchObject({
+      counts: { collectedLeads: 60, leadPool: 50, leadPoolUsed: 0 },
+      approvedAt: null,
+      autoManage: false,
+      reviewGate: false,
+      chosenBudgetUsd: 0,
+    });
+    expect(first.previews).toHaveLength(3);
+    expect(first.firstSeenAt).toBeInstanceOf(Date);
+    const [row] = await review(102);
+
+    previewFails = true;
+    const second = await gateway.getCampaignReview(accountA, 102);
+    expect(second.previews).toEqual([]);
+    expect(await review(102)).toEqual([row]);
+
+    const outreach = await gateway.getCampaignReview(accountA, 101);
+    expect(outreach.previews).toEqual([]);
+    expect(outreach.counts).toEqual({ collectedLeads: 0, leadPool: 0, leadPoolUsed: 0 });
+    expect(await review(101)).toEqual([]);
+    expect(calls.filter((c) => c.path.includes("/101/my-copy") || c.path.includes("analytics")).length).toBe(2);
+  });
+
+  it("records a stopped review as seen", async () => {
+    statuses[104] = { state: "awaiting_review", sending_now: false, message: "m", allowed_actions: ["start"] };
+    await gateway.getCampaignReview(accountA, 104);
+    expect(await review(104)).toHaveLength(1);
   });
 });

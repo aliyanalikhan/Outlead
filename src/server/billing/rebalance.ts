@@ -60,7 +60,8 @@ export async function rebalance(tx: Tx, accountId: string): Promise<void> {
     });
   }
 
-  const chosen = project?.chosenBudgetUsd ?? 0;
+  // A gated project (before its first Approve) is sized as if the customer chose 0.
+  const chosen = project?.reviewGate ? 0 : (project?.chosenBudgetUsd ?? 0);
   const bps = chosen > 0 ? (await priceOf("email_send", tx)).markupBps : 0;
   // The largest whole upstream dollar the free credit covers, never above the customer's choice.
   const effective =

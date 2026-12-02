@@ -56,6 +56,8 @@ export const expleeProjects = pgTable(
     holdMicros: micros("hold_micros").notNull().default(0), // this project's share of wallets.held_micros
     budgetLoweredAt: ts("budget_lowered_at"),
     autoManage: boolean("auto_manage").notNull().default(false),
+    // True until the first Approve: the budget stays 0 and setDailyBudget refuses.
+    reviewGate: boolean("review_gate").notNull().default(false),
     lastSyncedAt: ts("last_synced_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
@@ -81,6 +83,20 @@ export const outreachSpend = pgTable(
     absorbedMicros: micros("absorbed_micros").notNull().default(0), // customer price the owner absorbed
   },
   (t) => [primaryKey({ columns: [t.projectId, t.day] })],
+).enableRLS();
+
+/** What the customer has seen and approved, per provider campaign. */
+export const campaignReviews = pgTable(
+  "campaign_reviews",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => expleeProjects.id),
+    expleeCampaignId: integer("explee_campaign_id").notNull(),
+    firstSeenAt: ts("first_seen_at").notNull().defaultNow(),
+    approvedAt: ts("approved_at"),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.expleeCampaignId] })],
 ).enableRLS();
 
 export const wallets = pgTable(
@@ -290,3 +306,14 @@ export const subscriptions = pgTable(
   },
   (t) => [index("subscriptions_customer_idx").on(t.customerId)],
 ).enableRLS();
+
+export const companyProfiles = pgTable("company_profiles", {
+  accountId: uuid("account_id")
+    .primaryKey()
+    .references(() => accounts.id),
+  about: text("about").notNull().default(""),
+  facts: text("facts").notNull().default(""),
+  avoid: text("avoid").notNull().default(""),
+  meetingLink: text("meeting_link").notNull().default(""),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}).enableRLS();

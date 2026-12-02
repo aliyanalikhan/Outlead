@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, expleeProjects, outreachSpend, walletLedger, wallets } from "@/db/schema";
+import { accounts, campaignReviews, expleeProjects, outreachSpend, walletLedger, wallets } from "@/db/schema";
 import { InsufficientCredits, priceOf } from "@/server/billing/charge";
 import {
   AccountSuspended,
@@ -140,7 +140,7 @@ export async function pushForAccount(accountId: string, now = new Date()) {
   }
 }
 
-export async function createProject(accountId: string, domain: string) {
+export async function createProject(accountId: string, domain: string, options: { reviewFirst?: boolean } = {}) {
   const row = await db.transaction(async (tx) => {
     const { wallet, active } = await lockWallet(tx, accountId);
     if (!active) throw new AccountSuspended();
@@ -173,7 +173,7 @@ export async function createProject(accountId: string, domain: string) {
       );
     const [inserted] = await tx
       .insert(expleeProjects)
-      .values({ accountId, domain })
+      .values({ accountId, domain, reviewGate: options.reviewFirst === true })
       .onConflictDoNothing()
       .returning();
     return inserted;
@@ -207,15 +207,20 @@ export async function createProject(accountId: string, domain: string) {
   await patchAutopilot(created.id, false).catch(console.error);
 }
 
-/** Stores the choice and reserves for it, then sets the budget upstream. `dollars` is the customer's daily price. */
-export async function setDailyBudget(accountId: string, dollars: number, now = new Date()) {
-  const bps = await markup();
-  // Rounded down: the customer never pays more per day than they typed.
+/** The upstream dollars a customer's daily price buys. Rounded down: they never pay more per day than they typed. */
+function upstreamUsd(dollars: number, bps: number) {
   const usd = Math.floor((dollars * 10_000) / (10_000 + bps));
   if (dollars > 0 && usd < 1) throw new OutreachError("The smallest daily budget is $2.");
   if (usd > MAX_BUDGET_USD) {
     throw new OutreachError(`The largest daily budget is $${Math.floor(priced(MAX_BUDGET_USD, bps) / 1e6)}.`);
   }
+  return usd;
+}
+
+/** Stores the choice and reserves for it, then sets the budget upstream. `dollars` is the customer's daily price. */
+export async function setDailyBudget(accountId: string, dollars: number, now = new Date()) {
+  const bps = await markup();
+  const usd = upstreamUsd(dollars, bps);
   const existing = await projectFor(accountId);
   if (usd > (existing?.chosenBudgetUsd ?? 0)) await guardProvider(accountId);
 
@@ -227,6 +232,7 @@ export async function setDailyBudget(accountId: string, dollars: number, now = n
       .from(expleeProjects)
       .where(and(eq(expleeProjects.accountId, accountId), eq(expleeProjects.status, "ready")));
     if (!row?.expleeProjectId) throw new OutreachError("Your project is not ready yet.");
+    if (row.reviewGate) throw new OutreachError("Approve your first campaign to set your daily budget.");
     // A raise needs its whole reservation from free credit. Lowering never needs credit.
     const extra = HOLD_DAYS * priced(usd, bps) - row.holdMicros;
     if (usd > row.chosenBudgetUsd && extra > wallet.balanceMicros - wallet.heldMicros) {
@@ -251,6 +257,70 @@ export async function setDailyBudget(accountId: string, dollars: number, now = n
         await rebalance(tx, accountId);
       });
     }
+    throw error;
+  }
+}
+
+/**
+ * Approves a campaign behind the wallet: the budget is raised through setDailyBudget (3-day reservation,
+ * spend governor) and only then is `approve` called. A refused approval takes the budget and the gate back.
+ */
+export async function approveWithBudget(
+  accountId: string,
+  campaignId: number,
+  dollars: number,
+  approve: () => Promise<void>,
+  now = new Date(),
+) {
+  const usd = upstreamUsd(dollars, await markup());
+  const project = await projectFor(accountId);
+  if (project?.status !== "ready" || !project.expleeProjectId) throw new OutreachError("Your project is not ready yet.");
+
+  // Clearing the gate is atomic with reading the earlier values, so a concurrent call sees them once.
+  const before = await db.transaction(async (tx) => {
+    const { active } = await lockWallet(tx, accountId);
+    if (!active) throw new AccountSuspended();
+    const [row] = await tx.select().from(expleeProjects).where(eq(expleeProjects.id, project.id));
+    if (row.reviewGate) await tx.update(expleeProjects).set({ reviewGate: false }).where(eq(expleeProjects.id, row.id));
+    return { chosen: row.chosenBudgetUsd, gated: row.reviewGate };
+  });
+
+  // Restores the earlier choice unless an approval of this campaign (for the first approval: any) went through.
+  const undo = async () => {
+    const undone = await db.transaction(async (tx) => {
+      await lockWallet(tx, accountId);
+      const approved = await tx
+        .select({ id: campaignReviews.expleeCampaignId })
+        .from(campaignReviews)
+        .where(
+          and(
+            eq(campaignReviews.projectId, project.id),
+            isNotNull(campaignReviews.approvedAt),
+            before.gated ? undefined : eq(campaignReviews.expleeCampaignId, campaignId),
+          ),
+        );
+      if (approved.length > 0) return false;
+      if (before.gated) await tx.update(expleeProjects).set({ reviewGate: true }).where(eq(expleeProjects.id, project.id));
+      const reverted = await tx
+        .update(expleeProjects)
+        .set({ chosenBudgetUsd: before.chosen })
+        .where(and(eq(expleeProjects.id, project.id), eq(expleeProjects.chosenBudgetUsd, usd)))
+        .returning({ id: expleeProjects.id });
+      await rebalance(tx, accountId);
+      return reverted.length > 0 && before.chosen !== usd;
+    });
+    // Only a budget that was actually raised needs sending back.
+    if (undone) {
+      await pushProject(project.id, now).catch((e) => console.error("Budget push failed:", e instanceof Error ? e.message : e));
+    }
+  };
+
+  try {
+    await setDailyBudget(accountId, dollars, now);
+    await approve();
+  } catch (error) {
+    // Nothing was approved: a raised or unclear budget is taken back and the gate armed again.
+    await undo();
     throw error;
   }
 }

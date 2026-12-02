@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageTitle } from "@/components/app-shell/page-title";
 import { FormAlert, LINK } from "@/components/auth/auth-ui";
-import { AutoManageForm, AutoRefresh, BudgetForm, ProjectForm } from "@/components/outreach/forms";
+import { AutoRefresh, BudgetForm, ProjectForm } from "@/components/outreach/forms";
 import { Badge } from "@/components/ui/badge";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
@@ -140,9 +140,6 @@ export default async function CampaignsPage() {
           <div className="max-w-[320px]">
             {/* Rounded up, so saving the shown value keeps the same budget. */}
             <BudgetForm current={Math.ceil(chosen / 1_000_000)} />
-          </div>
-          <div className="border-t pt-4">
-            <AutoManageForm enabled={project.autoManage} />
           </div>
         </section>
 

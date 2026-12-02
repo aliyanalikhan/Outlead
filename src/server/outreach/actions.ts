@@ -5,7 +5,7 @@ import { z } from "zod";
 import { ensureAccount } from "@/db/ensure-account";
 import { Busy, InsufficientCredits } from "@/server/billing/charge";
 import { AccountSuspended } from "@/server/billing/rebalance";
-import { campaignAction, importCampaignLeads, updateCampaign } from "@/server/gateway";
+import { approveCampaign, campaignAction, importCampaignLeads, updateCampaign } from "@/server/gateway";
 import { GatewayError, NotFound } from "@/server/gateway/errors";
 import { runJobsSoon } from "@/server/jobs/run";
 import { hit } from "@/server/rate-limit";
@@ -51,7 +51,7 @@ export async function createProjectAction(_prev: FormState, formData: FormData):
   const value = String(formData.get("domain") ?? "");
   const domain = toDomain(value);
   if (!domain) return { value, error: "Enter your company website, such as acme.com." };
-  return run(value, (accountId) => createProject(accountId, domain));
+  return run(value, (accountId) => createProject(accountId, domain, { reviewFirst: true }));
 }
 
 export async function setBudgetAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -125,4 +125,15 @@ export async function importLeadsAction(
   });
   revalidatePath(`/app/campaigns/${id}`);
   return res.error ? res : { ...res, ...counts };
+}
+
+export async function approveCampaignAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const id = Number(formData.get("campaignId"));
+  const value = String(formData.get("budget") ?? "").trim();
+  if (!/^\d{1,5}$/.test(value) || Number(value) < 2) {
+    return { value, error: "Enter a whole number of dollars (at least $2)." };
+  }
+  const res = await run(value, (accountId) => approveCampaign(accountId, id, Number(value)));
+  revalidatePath(`/app/campaigns/${id}`);
+  return res;
 }
