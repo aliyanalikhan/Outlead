@@ -1,15 +1,27 @@
 import "server-only";
-import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, expleeProjects, outreachSpend, walletLedger, wallets } from "@/db/schema";
 import { InsufficientCredits, priceOf } from "@/server/billing/charge";
-import { HOLD_DAYS, lockWallet, priced, releaseAt } from "@/server/billing/rebalance";
+import {
+  AccountSuspended,
+  HOLD_DAYS,
+  lockWallet,
+  priced,
+  rebalance,
+  releaseAt,
+  type Tx,
+} from "@/server/billing/rebalance";
 import { explee, ProviderError } from "@/server/explee/client";
+import { guardProvider } from "@/server/gateway/limits";
+import { hit } from "@/server/rate-limit";
 
 /** A refusal with a message that is safe to show the customer. */
 export class OutreachError extends Error {}
 
 const MAX_BUDGET_USD = 1000; // the provider's range
+const START_WINDOW_MS = 30_000; // a daily run starts no further project after this
+const USAGE_TIMEOUT_MS = 12_000; // below the start window and the cron route's wait
 
 type Project = typeof expleeProjects.$inferSelect;
 type UpstreamProject = {
@@ -32,6 +44,9 @@ export async function projectFor(accountId: string): Promise<Project | undefined
 
 const patchBudget = (upstreamId: number, usd: number) =>
   explee(`/autogtm/projects/${upstreamId}/budget`, { daily_budget_usd: usd }, "PATCH");
+
+const patchAutopilot = (upstreamId: number, enabled: boolean) =>
+  explee(`/autogtm/projects/${upstreamId}/autopilot`, { autopilot_enabled: enabled }, "PATCH");
 
 /** The one writer of a confirmed or observed provider budget. Returns the budget now wanted. */
 async function recordUpstream(projectId: string, accountId: string, usd: number, now: Date) {
@@ -101,8 +116,14 @@ export async function pushProject(projectId: string, now = new Date()) {
 export async function pushForAccount(accountId: string, now = new Date()) {
   try {
     const rows = await db
-      .select()
+      .select({
+        id: expleeProjects.id,
+        expleeProjectId: expleeProjects.expleeProjectId,
+        autoManage: expleeProjects.autoManage,
+        status: accounts.status,
+      })
       .from(expleeProjects)
+      .innerJoin(accounts, eq(accounts.id, expleeProjects.accountId))
       .where(
         and(
           eq(expleeProjects.accountId, accountId),
@@ -110,33 +131,59 @@ export async function pushForAccount(accountId: string, now = new Date()) {
           isNotNull(expleeProjects.expleeProjectId),
         ),
       );
-    for (const row of rows) await pushProject(row.id, now);
+    for (const row of rows) {
+      await pushProject(row.id, now);
+      await patchAutopilot(row.expleeProjectId!, row.autoManage && row.status === "active");
+    }
   } catch (error) {
     console.error(`Budget push failed: account ${accountId}`, error instanceof Error ? error.message : error);
   }
 }
 
 export async function createProject(accountId: string, domain: string) {
-  const [account] = await db
-    .select({ status: accounts.status, balance: wallets.balanceMicros, held: wallets.heldMicros })
-    .from(accounts)
-    .innerJoin(wallets, eq(wallets.accountId, accounts.id))
-    .where(eq(accounts.id, accountId));
-  if (account.status !== "active" || account.balance - account.held <= 0) throw new InsufficientCredits();
+  const row = await db.transaction(async (tx) => {
+    const { wallet, active } = await lockWallet(tx, accountId);
+    if (!active) throw new AccountSuspended();
+    if (wallet.balanceMicros - wallet.heldMicros <= 0) throw new InsufficientCredits();
+    return true;
+  });
+  if (row) {
+    await guardProvider(accountId);
+    if (
+      !(await hit(`project-create:${accountId}`, 3, 3600)) ||
+      !(await hit("project-create:all", 15, 3600))
+    ) {
+      throw new OutreachError("Too many project requests right now. Please try again in an hour.");
+    }
+  }
+  const insertedRow = await db.transaction(async (tx) => {
+    const { wallet, active } = await lockWallet(tx, accountId);
+    if (!active) throw new AccountSuspended();
+    if (wallet.balanceMicros - wallet.heldMicros <= 0) throw new InsufficientCredits();
 
-  // A failed attempt frees both the domain and the account's one project slot.
-  await db
-    .delete(expleeProjects)
-    .where(
-      and(
-        eq(expleeProjects.status, "failed"),
-        sql`(${expleeProjects.accountId} = ${accountId} or ${expleeProjects.domain} = ${domain})`,
-      ),
-    );
-  const [row] = await db.insert(expleeProjects).values({ accountId, domain }).onConflictDoNothing().returning();
-  if (!row) {
+    // A failed attempt frees both the domain and the account's one project slot, unless it has spend.
+    await tx
+      .delete(expleeProjects)
+      .where(
+        and(
+          eq(expleeProjects.status, "failed"),
+          sql`(${expleeProjects.accountId} = ${accountId} or ${expleeProjects.domain} = ${domain})`,
+          notExists(tx.select().from(outreachSpend).where(eq(outreachSpend.projectId, expleeProjects.id))),
+        ),
+      );
+    const [inserted] = await tx
+      .insert(expleeProjects)
+      .values({ accountId, domain })
+      .onConflictDoNothing()
+      .returning();
+    return inserted;
+  });
+  if (!insertedRow) {
     const own = await projectFor(accountId);
-    throw new OutreachError(own ? "You already have a project." : "This domain can't be used. Contact support.");
+    // A failed row that was kept for its spend is not "your project".
+    throw new OutreachError(
+      own && own.status !== "failed" ? "You already have a project." : "This domain can't be used. Contact support.",
+    );
   }
 
   let created: UpstreamProject;
@@ -145,20 +192,22 @@ export async function createProject(accountId: string, domain: string) {
   } catch (error) {
     // 503 means the analysis never started.
     if (error instanceof ProviderError && (!error.maybeCharged || error.status === 503)) {
-      await db.delete(expleeProjects).where(eq(expleeProjects.id, row.id));
+      await db.delete(expleeProjects).where(eq(expleeProjects.id, insertedRow.id));
       if (error.status === 409) throw new OutreachError("This domain can't be used. Contact support.");
+      if (error.status === 429) throw new OutreachError("We're busy right now. Please try again in a few minutes.");
     } else {
       // shortcut: never adopt an upstream project by domain (it could be someone else's); link it by hand.
-      console.error(`Project creation unclear: row ${row.id}, domain ${domain}`);
+      console.error(`Project creation unclear: row ${insertedRow.id}, domain ${domain}`);
     }
     throw error;
   }
-  await db.update(expleeProjects).set({ expleeProjectId: created.id }).where(eq(expleeProjects.id, row.id));
+  await db.update(expleeProjects).set({ expleeProjectId: created.id }).where(eq(expleeProjects.id, insertedRow.id));
   // Nothing may spend until the customer sets a budget. A failure here is repaired by the next sync.
-  await patchBudget(created.id, 0).catch((error) => console.error("Budget reset failed:", error.message));
+  await pushProject(insertedRow.id).catch(console.error);
+  await patchAutopilot(created.id, false).catch(console.error);
 }
 
-/** Reserves the credit first, then sets the budget upstream. `dollars` is what the customer pays per day. */
+/** Stores the choice and reserves for it, then sets the budget upstream. `dollars` is the customer's daily price. */
 export async function setDailyBudget(accountId: string, dollars: number, now = new Date()) {
   const bps = await markup();
   // Rounded down: the customer never pays more per day than they typed.
@@ -167,127 +216,127 @@ export async function setDailyBudget(accountId: string, dollars: number, now = n
   if (usd > MAX_BUDGET_USD) {
     throw new OutreachError(`The largest daily budget is $${Math.floor(priced(MAX_BUDGET_USD, bps) / 1e6)}.`);
   }
+  const existing = await projectFor(accountId);
+  if (usd > (existing?.chosenBudgetUsd ?? 0)) await guardProvider(accountId);
 
   const project = await db.transaction(async (tx) => {
     const { wallet, active } = await lockWallet(tx, accountId);
+    if (!active) throw new AccountSuspended();
     const [row] = await tx
       .select()
       .from(expleeProjects)
       .where(and(eq(expleeProjects.accountId, accountId), eq(expleeProjects.status, "ready")));
     if (!row?.expleeProjectId) throw new OutreachError("Your project is not ready yet.");
-    const lower = usd < row.dailyBudgetUsd;
-    // Lowering never needs credit; the old reservation stays until that day's spend is in.
-    const hold = lower ? row.holdMicros : Math.max(row.holdMicros, HOLD_DAYS * priced(usd, bps));
-    const extra = hold - row.holdMicros;
-    if (usd > 0 && !lower && (!active || wallet.balanceMicros - wallet.heldMicros < extra)) {
+    // A raise needs its whole reservation from free credit. Lowering never needs credit.
+    const extra = HOLD_DAYS * priced(usd, bps) - row.holdMicros;
+    if (usd > row.chosenBudgetUsd && extra > wallet.balanceMicros - wallet.heldMicros) {
       throw new InsufficientCredits();
     }
-    await tx
-      .update(wallets)
-      .set({ heldMicros: wallet.heldMicros + extra, updatedAt: sql`now()` })
-      .where(eq(wallets.accountId, accountId));
-    await tx
-      .update(expleeProjects)
-      .set({
-        dailyBudgetUsd: usd,
-        chosenBudgetUsd: usd,
-        holdMicros: hold,
-        ...(lower && { budgetLoweredAt: now }),
-      })
-      .where(eq(expleeProjects.id, row.id));
-    return { ...row, upstreamId: row.expleeProjectId };
+    await tx.update(expleeProjects).set({ chosenBudgetUsd: usd }).where(eq(expleeProjects.id, row.id));
+    await rebalance(tx, accountId);
+    return row;
   });
 
   try {
-    await patchBudget(project.upstreamId, usd);
+    await pushProject(project.id, now);
   } catch (error) {
-    // Refused: keep what was there. Unclear: keep the new value and its hold; the next sync re-sends it.
-    if (error instanceof ProviderError && !error.maybeCharged) {
-      await db
-        .update(expleeProjects)
-        .set({ dailyBudgetUsd: project.dailyBudgetUsd, chosenBudgetUsd: project.chosenBudgetUsd })
-        .where(and(eq(expleeProjects.id, project.id), eq(expleeProjects.dailyBudgetUsd, usd)));
+    // A refused raise is taken back. A lowering is kept, so the next sync re-sends it.
+    if (error instanceof ProviderError && !error.maybeCharged && usd > project.chosenBudgetUsd) {
+      await db.transaction(async (tx) => {
+        await lockWallet(tx, accountId);
+        await tx
+          .update(expleeProjects)
+          .set({ chosenBudgetUsd: project.chosenBudgetUsd })
+          .where(and(eq(expleeProjects.id, project.id), eq(expleeProjects.chosenBudgetUsd, usd)));
+        await rebalance(tx, accountId);
+      });
     }
     throw error;
   }
 }
 
-/** Charges new spend, resizes the reservation, and zeroes a budget the credit no longer covers. */
-async function settle(projectId: string, accountId: string, usage: UsageDay[], bps: number, now: Date) {
-  await db.transaction(async (tx) => {
-    const { wallet, active } = await lockWallet(tx, accountId);
-    const [project] = await tx.select().from(expleeProjects).where(eq(expleeProjects.id, projectId));
-    const rows = await tx.select().from(outreachSpend).where(eq(outreachSpend.projectId, projectId));
-    const seen = new Map(rows.map((r) => [r.day, r.providerMicros]));
+/**
+ * Charges new spend once, from the reservation and free credit. What they do not cover is recorded
+ * as absorbed by the owner, never as debt. Only here, with fresh usage, is a release clock cleared.
+ */
+async function capture(
+  tx: Tx,
+  projectId: string,
+  accountId: string,
+  usageDays: UsageDay[],
+  bps: number,
+  now: Date,
+) {
+  const { wallet } = await lockWallet(tx, accountId);
+  const [project] = await tx.select().from(expleeProjects).where(eq(expleeProjects.id, projectId));
+  const rows = await tx.select().from(outreachSpend).where(eq(outreachSpend.projectId, projectId));
+  const seen = new Map(rows.map((r) => [r.day, r.providerMicros]));
 
-    const charges: { day: string; total: number; amount: number }[] = [];
-    for (const { date: day, projects } of usage) {
-      const spent = projects.find((p) => p.project_id === String(project.expleeProjectId))?.spend_usd ?? 0;
-      const total = Math.round(spent * 1_000_000);
-      const before = seen.get(day) ?? 0;
-      if (total <= before) continue;
-      // Difference of running totals, so rounding never adds up across syncs.
-      const amount = priced(total / 1e6, bps) - priced(before / 1e6, bps);
-      charges.push({ day, total, amount });
-      await tx
-        .insert(outreachSpend)
-        .values({ projectId, day, providerMicros: total })
-        .onConflictDoUpdate({
-          target: [outreachSpend.projectId, outreachSpend.day],
-          set: { providerMicros: total },
-        });
-    }
+  const charges: { day: string; total: number; amount: number }[] = [];
+  for (const { date: day, projects } of usageDays) {
+    const spent = projects.find((p) => p.project_id === String(project.expleeProjectId))?.spend_usd ?? 0;
+    const total = Math.round(spent * 1_000_000);
+    const before = seen.get(day) ?? 0;
+    // A downward correction is not refunded.
+    if (total <= before) continue;
+    // Difference of running totals, so rounding never adds up across syncs.
+    charges.push({ day, total, amount: priced(total / 1e6, bps) - priced(before / 1e6, bps) });
+  }
 
-    // Credit reserved by other requests is never touched.
-    const otherHeld = wallet.heldMicros - project.holdMicros;
-    const cost = charges.reduce((sum, c) => sum + c.amount, 0);
-    const take = Math.min(cost, wallet.balanceMicros - otherHeld);
-    if (take < cost) console.error(`Unpaid outreach spend: account ${accountId}, ${cost - take} micro-USD`);
-    let unpaid = take;
-    for (const { day, total, amount } of charges) {
-      const part = Math.min(amount, unpaid);
-      unpaid -= part;
-      if (part === 0) continue;
-      await tx.insert(walletLedger).values({
-        accountId,
-        entryType: "capture",
-        amountMicros: -part,
-        idempotencyKey: `outreach:${projectId}:${day}:${total}`,
-        refType: "outreach",
-        refId: day,
-      });
-    }
-
-    const balance = wallet.balanceMicros - take;
-    const free = balance - otherHeld;
-    const target = (usd: number) => HOLD_DAYS * priced(usd, bps);
-    let budget = project.dailyBudgetUsd;
-    let loweredAt = project.budgetLoweredAt;
-    let left = Math.max(project.holdMicros - take, 0);
-    if (budget > 0 && (!active || free < target(budget))) {
-      left = Math.max(left, target(budget));
-      budget = 0;
-      loweredAt = now;
-    }
-    const recent = loweredAt !== null && now.getTime() < releaseAt(loweredAt);
-    const hold = Math.min(free, recent ? Math.max(target(budget), left) : target(budget));
-
+  // Credit reserved by other requests is never touched.
+  const otherHeld = wallet.heldMicros - project.holdMicros;
+  const cost = charges.reduce((sum, c) => sum + c.amount, 0);
+  const take = Math.min(cost, wallet.balanceMicros - otherHeld);
+  if (take < cost) console.error(`Outreach spend absorbed: account ${accountId}, ${cost - take} micro-USD`);
+  let unpaid = take;
+  for (const { day, total, amount } of charges) {
+    const part = Math.min(amount, unpaid);
+    unpaid -= part;
     await tx
-      .update(wallets)
-      .set({ balanceMicros: balance, heldMicros: otherHeld + hold, updatedAt: sql`now()` })
-      .where(eq(wallets.accountId, accountId));
+      .insert(outreachSpend)
+      .values({ projectId, day, providerMicros: total, chargedMicros: part, absorbedMicros: amount - part })
+      .onConflictDoUpdate({
+        target: [outreachSpend.projectId, outreachSpend.day],
+        set: {
+          providerMicros: total,
+          chargedMicros: sql`${outreachSpend.chargedMicros} + ${part}`,
+          absorbedMicros: sql`${outreachSpend.absorbedMicros} + ${amount - part}`,
+        },
+      });
+    if (part === 0) continue;
+    await tx.insert(walletLedger).values({
+      accountId,
+      entryType: "capture",
+      amountMicros: -part,
+      idempotencyKey: `outreach:${projectId}:${day}:${total}`,
+      refType: "outreach",
+      refId: day,
+    });
+  }
+
+  const hold = Math.max(project.holdMicros - take, 0);
+  const loweredAt = project.budgetLoweredAt;
+  if (loweredAt && now.getTime() >= releaseAt(loweredAt)) {
     await tx
       .update(expleeProjects)
-      .set({ dailyBudgetUsd: budget, holdMicros: hold, budgetLoweredAt: loweredAt })
-      .where(eq(expleeProjects.id, projectId));
-  });
+      .set({ budgetLoweredAt: null })
+      .where(and(eq(expleeProjects.id, projectId), eq(expleeProjects.budgetLoweredAt, loweredAt)));
+  }
+  // One statement: the balance >= held check fires between statements.
+  await tx
+    .update(wallets)
+    .set({ balanceMicros: wallet.balanceMicros - take, heldMicros: otherHeld + hold, updatedAt: sql`now()` })
+    .where(eq(wallets.accountId, accountId));
+  await tx.update(expleeProjects).set({ holdMicros: hold }).where(eq(expleeProjects.id, projectId));
+  await rebalance(tx, accountId);
 }
 
 /**
  * The hard stop. Run by the cron for everyone and by the dashboard for one account.
- * shortcut: one upstream read per project; batch with the project list past a few dozen projects.
+ * Throws when the usage read or any project failed, or a project was left for the next run.
  */
 export async function syncOutreach(accountId?: string, now = new Date()) {
+  const started = Date.now();
   const rows = await db
     .select()
     .from(expleeProjects)
@@ -297,16 +346,32 @@ export async function syncOutreach(accountId?: string, now = new Date()) {
         ne(expleeProjects.status, "failed"),
         accountId ? eq(expleeProjects.accountId, accountId) : undefined,
       ),
-    );
+    )
+    .orderBy(sql`${expleeProjects.lastSyncedAt} asc nulls first`);
   if (rows.length === 0) return;
-  // Without usage figures nothing is charged or released.
-  const { days } = await explee<{ days: UsageDay[] }>("/autogtm/billing/usage?days=90");
+  // Without usage figures nothing is charged or released, but budgets are still lowered and pushed.
+  const usage = await explee<{ days: UsageDay[] }>(
+    "/autogtm/billing/usage?days=90",
+    undefined,
+    "GET",
+    USAGE_TIMEOUT_MS,
+  ).then(
+    (response) => response.days,
+    (error) => void console.error("Usage read failed:", error.message),
+  );
   const bps = await markup();
 
+  let turns = 0;
   let failed = 0;
   for (const row of rows) {
+    // shortcut: projects not started in time wait for the next daily run; use Vercel Pro 5-minute runs
+    // or batch the reads once that happens regularly. The first one always starts.
+    if (!accountId && turns > 0 && Date.now() - started >= START_WINDOW_MS) break;
+    turns++;
     const upstreamId = row.expleeProjectId!;
     try {
+      // Set at the start of the turn, so a failing or slow project also moves to the back.
+      await db.update(expleeProjects).set({ lastSyncedAt: now }).where(eq(expleeProjects.id, row.id));
       const info = await explee<UpstreamProject>(`/autogtm/projects/${upstreamId}`).catch((error) => {
         // A project whose analysis failed is archived upstream.
         if (error instanceof ProviderError && error.status === 404) {
@@ -319,24 +384,62 @@ export async function syncOutreach(accountId?: string, now = new Date()) {
         await db.update(expleeProjects).set({ status: info.status }).where(eq(expleeProjects.id, row.id));
         if (info.status === "failed") continue;
       }
-      await settle(row.id, row.accountId, days, bps, now);
+      const observed = typeof info?.daily_budget_usd === "number" ? info.daily_budget_usd : undefined;
+      // Before the capture, so a lower or first value starts the release clock first.
+      if (observed !== undefined) await recordUpstream(row.id, row.accountId, observed, now);
+      await db.transaction((tx) =>
+        usage ? capture(tx, row.id, row.accountId, usage, bps, now) : rebalance(tx, row.accountId),
+      );
       const [current] = await db.select().from(expleeProjects).where(eq(expleeProjects.id, row.id));
       // Our budget is the only one allowed upstream, because only it is backed by a reservation.
-      if (info?.daily_budget_usd !== current.dailyBudgetUsd) {
-        await patchBudget(upstreamId, current.dailyBudgetUsd);
+      if (observed !== current.dailyBudgetUsd) await pushProject(row.id, now);
+      const [acct] = await db
+        .select({ status: accounts.status })
+        .from(accounts)
+        .where(eq(accounts.id, row.accountId));
+      const wantedAutopilot = Boolean(current.autoManage && acct?.status === "active");
+      const autopilot = await explee<{ autopilot_enabled?: boolean }>(
+        `/autogtm/projects/${upstreamId}/autopilot`,
+      ).catch(() => undefined);
+      if (autopilot?.autopilot_enabled !== wantedAutopilot) {
+        await patchAutopilot(upstreamId, wantedAutopilot);
       }
     } catch (error) {
       failed++;
       console.error(`Outreach sync failed for project ${row.id}:`, error instanceof Error ? error.message : error);
     }
   }
-  if (failed) throw new Error(`${failed} of ${rows.length} projects did not sync`);
+  const skipped = rows.length - turns;
+  if (!usage || failed || skipped) {
+    throw new Error(
+      `Outreach sync incomplete: ${failed} failed, ${skipped} skipped, usage ${usage ? "read" : "not read"}`,
+    );
+  }
+}
+
+export async function setAutoManage(accountId: string, enabled: boolean) {
+  if (enabled) await guardProvider(accountId);
+  const upstreamId = await db.transaction(async (tx) => {
+    const { active } = await lockWallet(tx, accountId);
+    if (!active) throw new AccountSuspended();
+    const [project] = await tx
+      .select()
+      .from(expleeProjects)
+      .where(and(eq(expleeProjects.accountId, accountId), ne(expleeProjects.status, "failed")));
+    if (project?.status !== "ready" || !project.expleeProjectId) {
+      throw new OutreachError("Your project is not ready yet.");
+    }
+    await tx.update(expleeProjects).set({ autoManage: enabled }).where(eq(expleeProjects.id, project.id));
+    return project.expleeProjectId;
+  });
+  await patchAutopilot(upstreamId, enabled);
 }
 
 export type Campaign = { id: number; name: string; status: string; dailyCapMicros: number | null };
 
-export async function listCampaigns(project: Project): Promise<Campaign[]> {
+export async function listCampaigns(project: Project, includeArchived = false): Promise<Campaign[]> {
   const bps = await markup();
+  const q = includeArchived ? "&include_archived=true" : "";
   const { campaigns } = await explee<{
     campaigns: {
       id: number;
@@ -345,7 +448,7 @@ export async function listCampaigns(project: Project): Promise<Campaign[]> {
       status: string;
       daily_limit_usd: number | null;
     }[];
-  }>(`/autogtm/campaigns?project_id=${Number(project.expleeProjectId)}`);
+  }>(`/autogtm/campaigns?project_id=${Number(project.expleeProjectId)}${q}`);
   // Filtered again here: another customer's campaign must never be shown.
   return campaigns
     .filter((c) => c.project_id === project.expleeProjectId)

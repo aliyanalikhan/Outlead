@@ -36,8 +36,8 @@ export default defineConfig({
       EMAIL_FROM: "Outlead <no-reply@outlead.designkhan.com>",
       DEMO_INBOX: "demo-inbox@example.test",
       WEBHOOK_TEST_SECRET: "e2e-webhook-secret",
-      // Paddle.js is faked in the tests, so no real account is contacted.
-      EXPLEE_API_KEY: "",
+      // Paddle.js is faked in the tests, and no spec may trigger a provider call.
+      EXPLEE_API_KEY: "canary-provider-key-e2e",
       PADDLE_ENVIRONMENT: "sandbox",
       PADDLE_CLIENT_TOKEN: "test_e2e_fake_token",
     },

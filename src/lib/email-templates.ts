@@ -101,3 +101,34 @@ export function resetEmailMessage(user: Recipient, url: string) {
     url,
   );
 }
+
+const CREDIT_COPY: Record<number, { subject: string; heading: string; body: string }> = {
+  1: {
+    subject: "Your Outlead credit is running low",
+    heading: "Credit running low",
+    body: "Your credit is getting low. Top up to keep searching and sending without interruption.",
+  },
+  2: {
+    subject: "Your daily sending budget was lowered",
+    heading: "Your daily sending budget was lowered",
+    body: "Your credit no longer covers your chosen daily budget, so we lowered it. It returns to your chosen amount after a top-up.",
+  },
+  3: {
+    subject: "Your sending has stopped",
+    heading: "Your sending has stopped",
+    body: "Your credit no longer covers a daily budget, so sending has stopped. It resumes after a top-up.",
+  },
+};
+
+export function creditMessage(user: Recipient, level: number, url: string) {
+  const copy = CREDIT_COPY[level] ?? CREDIT_COPY[1];
+  return linkMessage(
+    user,
+    {
+      ...copy,
+      button: "Top up",
+      reason: "You're getting this because it's about the credit on your Outlead account.",
+    },
+    url,
+  );
+}

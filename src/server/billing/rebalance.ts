@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, expleeProjects, walletLedger, wallets } from "@/db/schema";
+import { enqueue } from "@/server/jobs/queue";
 import { customerMicros, priceOf } from "./price";
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -73,10 +74,31 @@ export async function rebalance(tx: Tx, accountId: string): Promise<void> {
       project.budgetLoweredAt !== null);
   const hold = project ? Math.min(free, Math.max(HOLD_DAYS * priced(effective, bps), keep ? ownHold : 0)) : 0;
 
+  // All three levels compare the balance, not the free credit behind the budget in effect, so an open
+  // data-call hold cannot send a false warning.
+  // shortcut: while a call stays unsettled (at most 24 hours), sending can be lower without an email;
+  // its capture rebalances and warns if the balance really fell.
+  let creditAlertLevel = wallet.creditAlertLevel;
+  if (active) {
+    const threshold = chosen > 0 ? 7 * priced(chosen, bps) : 10_000_000;
+    const coverable = chosen > 0 ? Math.min(chosen, Math.floor(balance / (HOLD_DAYS * priced(1, bps)))) : 0;
+    const level = coverable < chosen ? (coverable === 0 ? 3 : 2) : balance < threshold ? 1 : 0;
+    if (level > wallet.creditAlertLevel) {
+      await enqueue("email.credit", { accountId, level }, {}, tx);
+    }
+    creditAlertLevel = level;
+  }
+
   // One statement: the balance >= held check fires between statements.
   await tx
     .update(wallets)
-    .set({ balanceMicros: balance, heldMicros: otherHeld + hold, debtMicros: debt, updatedAt: sql`now()` })
+    .set({
+      balanceMicros: balance,
+      heldMicros: otherHeld + hold,
+      debtMicros: debt,
+      creditAlertLevel,
+      updatedAt: sql`now()`,
+    })
     .where(eq(wallets.accountId, accountId));
   if (project) {
     await tx

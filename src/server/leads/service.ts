@@ -1,6 +1,7 @@
 import "server-only";
 import { customerMicros, priceOf, withCharge } from "@/server/billing/charge";
 import { explee, ProviderError } from "@/server/explee/client";
+import { guardProvider } from "@/server/gateway/limits";
 
 export const PAGE_SIZE = 25;
 
@@ -25,6 +26,7 @@ export async function searchPeople(
   accountId: string,
   query: { jobTitle: string; country?: string; company: string },
 ) {
+  await guardProvider(accountId);
   const price = await priceOf("people_search");
   const hold = PAGE_SIZE * price.customerUnitPriceMicros;
   return withCharge(accountId, "people_search", hold, async () => {
@@ -34,7 +36,9 @@ export async function searchPeople(
       page: 1,
       page_size: PAGE_SIZE,
     });
-    const costMicros = customerMicros(creditsCharged(response.meta), price.markupBps);
+    const credits = creditsCharged(response.meta);
+    const costMicros = customerMicros(credits, price.markupBps);
+    const providerMicros = Math.round(credits * 10000);
     // Only the fields shown on screen leave the server.
     const result: Lead[] = response.people.map((p) => ({
       first_name: p.first_name,
@@ -43,7 +47,7 @@ export async function searchPeople(
       company_name: p.company_name,
       company_domain: p.company_domain,
     }));
-    return { result, costMicros };
+    return { result, costMicros, providerMicros };
   });
 }
 
@@ -51,13 +55,16 @@ export async function findEmail(
   accountId: string,
   person: { first_name: string; last_name: string; company_domain: string },
 ) {
+  await guardProvider(accountId);
   const price = await priceOf("email_lookup_basic");
   return withCharge(accountId, "email_lookup_basic", price.customerUnitPriceMicros, async () => {
     const response = await explee<{ email: string | null; meta: { credits_charged: number } }>(
       "/enrich/email",
       { ...person, preset: "basic" },
     );
-    const costMicros = customerMicros(creditsCharged(response.meta), price.markupBps);
-    return { result: response.email, costMicros };
+    const credits = creditsCharged(response.meta);
+    const costMicros = customerMicros(credits, price.markupBps);
+    const providerMicros = Math.round(credits * 10000);
+    return { result: response.email, costMicros, providerMicros };
   });
 }

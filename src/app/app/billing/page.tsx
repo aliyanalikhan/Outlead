@@ -6,7 +6,7 @@ import { TopUp } from "@/components/billing/top-up";
 import { Button } from "@/components/ui/button";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
-import { wallets } from "@/db/schema";
+import { accounts, wallets } from "@/db/schema";
 import { billingFor } from "@/server/billing/access";
 import { openBillingPortal } from "@/server/billing/portal-action";
 import { paddleConfig } from "@/server/paddle-config";
@@ -24,6 +24,10 @@ export default async function BillingPage({
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
   const [wallet] = await db.select().from(wallets).where(eq(wallets.accountId, accountId));
+  const [account] = await db
+    .select({ status: accounts.status })
+    .from(accounts)
+    .where(eq(accounts.id, accountId));
   const billing = await billingFor(user);
   const failed = (await searchParams).portal === "error";
   return (
@@ -52,7 +56,11 @@ export default async function BillingPage({
           </p>
         </div>
         <div className="border-t pt-4">
-          <TopUp {...paddleConfig()} email={user.email} accountId={accountId} />
+          {account?.status === "suspended" ? (
+            <FormAlert neutral message="Top-ups are unavailable while your account is suspended." />
+          ) : (
+            <TopUp {...paddleConfig()} email={user.email} accountId={accountId} />
+          )}
         </div>
         {billing && (
           <form action={openBillingPortal}>

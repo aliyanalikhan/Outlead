@@ -3,7 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ensureAccount } from "@/db/ensure-account";
-import { InsufficientCredits } from "@/server/billing/charge";
+import { Busy, InsufficientCredits } from "@/server/billing/charge";
+import { AccountSuspended } from "@/server/billing/rebalance";
+import { ProviderError } from "@/server/explee/client";
+import { runJobsSoon } from "@/server/jobs/run";
 import { hit } from "@/server/rate-limit";
 import { requireUser } from "@/server/session";
 import { findEmail, searchPeople, type Lead } from "./service";
@@ -19,6 +22,11 @@ const personInput = z.object({ first_name: text, last_name: text, company_domain
 
 const message = (error: unknown) => {
   if (error instanceof InsufficientCredits) return "Not enough credit. Top up on the Billing page.";
+  if (error instanceof AccountSuspended) return "Your account is suspended. Contact support.";
+  if (error instanceof Busy) return "Too many requests are running. Please try again in a moment.";
+  if (error instanceof ProviderError && error.status === 429) {
+    return "We're busy right now. Please try again in a moment.";
+  }
   console.error("Lead request failed:", error instanceof Error ? error.message : error);
   return "Something went wrong. Please try again in a moment.";
 };
@@ -52,6 +60,7 @@ export async function searchLeads(_prev: SearchState, formData: FormData): Promi
     return { values, error: message(error) };
   } finally {
     revalidatePath("/app/billing");
+    runJobsSoon();
   }
 }
 
@@ -64,5 +73,7 @@ export async function lookUpEmail(_prev: EmailState, formData: FormData): Promis
     return { email: await findEmail(accountId, input.data) };
   } catch (error) {
     return { error: message(error) };
+  } finally {
+    runJobsSoon();
   }
 }

@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect } from "react";
 import { Field, fieldProps, FormAlert, SubmitButton } from "@/components/auth/auth-ui";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { createProjectAction, setBudgetAction } from "@/server/outreach/actions";
+import { createProjectAction, setAutoManageAction, setBudgetAction } from "@/server/outreach/actions";
 
 export function ProjectForm({ notice }: { notice?: string }) {
   const [state, action, pending] = useActionState(createProjectAction, {});
@@ -48,6 +49,30 @@ export function BudgetForm({ current }: { current: number }) {
         />
       </Field>
       <SubmitButton pending={pending} label="Save budget" busy="Saving…" />
+    </form>
+  );
+}
+
+export function AutoManageForm({ enabled }: { enabled: boolean }) {
+  const [state, action, pending] = useActionState(setAutoManageAction, {});
+  return (
+    <form action={action} className="flex flex-col gap-3">
+      <FormAlert message={state.error ?? ""} />
+      <div className="flex items-start gap-2.5">
+        <Checkbox key={String(enabled)} id="autoManage" name="autoManage" defaultChecked={enabled} className="mt-0.5" />
+        <div className="flex flex-col gap-1">
+          <label htmlFor="autoManage" className="text-sm font-medium leading-none">
+            Auto-manage campaigns
+          </label>
+          <p className="text-sm text-muted-foreground">
+            When on, campaigns can start on their own and share your daily budget. Spending stays within your
+            reserved credit.
+          </p>
+        </div>
+      </div>
+      <div className="max-w-[320px]">
+        <SubmitButton pending={pending} label="Save" busy="Saving…" />
+      </div>
     </form>
   );
 }

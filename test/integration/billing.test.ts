@@ -146,10 +146,10 @@ describe("usage credits", () => {
       custom_data: { accountId },
       items: [{ quantity: 1, price: { id: PACK.priceId, unit_price: { amount: "5000", currency_code: "USD" }, quantity: { minimum: 1, maximum: 1 } } }],
       payments: [],
-      details: { tax_rates_used: [], line_items: [], totals: { total: "6000" } },
+      details: { tax_rates_used: [], line_items: [], totals: { total: "6000", tax: "1000" } },
       ...extra,
     });
-  const adjustment = (id: string, total: string, extra: object = {}) =>
+  const adjustment = (id: string, subtotal: string, extra: object = {}) =>
     event("adjustment.updated", 3, {
       id,
       action: "refund",
@@ -157,7 +157,7 @@ describe("usage credits", () => {
       transaction_id: "txn_1",
       customer_id: "ctm_1",
       items: [],
-      totals: { total },
+      totals: { total: subtotal, subtotal },
       ...extra,
     });
   const balance = async () => Number((await rows("wallets"))[0].balance_micros);
@@ -185,32 +185,76 @@ describe("usage credits", () => {
 
   it("removes credit in proportion to an approved refund", async () => {
     await deliver(purchase());
-    await deliver(adjustment("adj_1", "3000", { status: "pending_approval" }));
+    await deliver(adjustment("adj_0", "0")); // tax-only refund removes no credit
     expect(await balance()).toBe(PACK.creditMicros);
-    await deliver(adjustment("adj_1", "3000"));
-    await deliver(adjustment("adj_1", "3000"));
+    await deliver(adjustment("adj_1", "2500", { status: "pending_approval" }));
+    expect(await balance()).toBe(PACK.creditMicros);
+    await deliver(adjustment("adj_1", "2500"));
+    await deliver(adjustment("adj_1", "2500"));
     expect(await balance()).toBe(PACK.creditMicros / 2);
-    await deliver(adjustment("adj_2", "6000")); // never more than was granted
+    await deliver(adjustment("adj_2", "5000")); // never more than was granted
     expect(await balance()).toBe(0);
   });
 
   it("restores a reversed chargeback", async () => {
     await deliver(purchase());
-    await deliver(adjustment("adj_1", "6000", { action: "chargeback" }));
+    await deliver(adjustment("adj_1", "5000", { action: "chargeback" }));
     expect(await balance()).toBe(0);
-    await deliver(adjustment("adj_2", "6000", { action: "chargeback_reverse" }));
+    expect((await rows("accounts"))[0].status).toBe("suspended");
+    await deliver(adjustment("adj_2", "5000", { action: "chargeback_reverse" }));
     expect(await balance()).toBe(PACK.creditMicros);
+    expect((await rows("accounts"))[0].status).toBe("suspended");
   });
 
   it("takes only what is left after spending or holds", async () => {
     await deliver(purchase());
     await pool.query("update wallets set held_micros = $1", [PACK.creditMicros - 10]);
-    expect((await deliver(adjustment("adj_1", "6000"))).status).toBe(200);
+    expect((await deliver(adjustment("adj_1", "5000"))).status).toBe(200);
     expect(await balance()).toBe(PACK.creditMicros - 10);
+    expect(Number((await rows("wallets"))[0].debt_micros)).toBe(PACK.creditMicros - 10);
   });
 
   it("waits for the purchase when the refund arrives first", async () => {
-    await expect(deliver(adjustment("adj_1", "6000"))).rejects.toThrow("not recorded yet");
+    await expect(deliver(adjustment("adj_1", "5000"))).rejects.toThrow("not recorded yet");
+  });
+
+  it("records debt on spent refunds and pays it on the next top-up", async () => {
+    await deliver(purchase());
+    await pool.query("update wallets set balance_micros = $1", [10_000_000]);
+    await deliver(adjustment("adj_1", "5000"));
+    expect(await balance()).toBe(0);
+    expect(Number((await rows("wallets"))[0].debt_micros)).toBe(40_000_000);
+
+    await deliver(purchase({ id: "txn_2" }));
+    expect(await balance()).toBe(10_000_000);
+    expect(Number((await rows("wallets"))[0].debt_micros)).toBe(0);
+  });
+
+  it("handles chargeback_warning then chargeback without double-removing", async () => {
+    await deliver(purchase({ id: "txn_a" }));
+    await deliver(purchase({ id: "txn_b" }));
+    // $45 spent -> $55 left ($5 of A + $50 of B)
+    await pool.query("update wallets set balance_micros = $1", [55_000_000]);
+    await deliver(adjustment("adj_w", "1000", { action: "chargeback_warning", transaction_id: "txn_a" }));
+    expect(await balance()).toBe(45_000_000);
+    await deliver(adjustment("adj_c", "1000", { action: "chargeback", transaction_id: "txn_a" }));
+    expect(await balance()).toBe(45_000_000);
+    expect((await rows("accounts"))[0].status).toBe("suspended");
+  });
+
+  it("keeps ledger invariants under parallel purchase replay and adjustments", async () => {
+    const p1 = purchase();
+    await deliver(p1);
+    await Promise.all([
+      deliver(p1),
+      deliver(adjustment("adj_1", "2500")),
+      deliver(adjustment("adj_2", "2500")),
+    ]);
+    const w = (await rows("wallets"))[0];
+    const [{ sum }] = (await pool.query("select coalesce(sum(amount_micros), 0) as sum from wallet_ledger")).rows;
+    expect(Number(w.balance_micros)).toBe(Number(sum));
+    expect(Number(w.balance_micros)).toBeGreaterThanOrEqual(Number(w.held_micros));
+    expect(Number(w.held_micros)).toBeGreaterThanOrEqual(0);
   });
 });
 

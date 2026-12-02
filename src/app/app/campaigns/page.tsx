@@ -3,12 +3,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageTitle } from "@/components/app-shell/page-title";
 import { FormAlert, LINK } from "@/components/auth/auth-ui";
-import { AutoRefresh, BudgetForm, ProjectForm } from "@/components/outreach/forms";
+import { AutoManageForm, AutoRefresh, BudgetForm, ProjectForm } from "@/components/outreach/forms";
 import { Badge } from "@/components/ui/badge";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
-import { wallets } from "@/db/schema";
+import { accounts, wallets } from "@/db/schema";
+import { Busy } from "@/server/billing/charge";
 import { HOLD_DAYS } from "@/server/billing/rebalance";
+import { guardProvider } from "@/server/gateway/limits";
+import { runJobsSoon } from "@/server/jobs/run";
 import { hit } from "@/server/rate-limit";
 import {
   dailyPriceMicros,
@@ -36,12 +39,26 @@ const CARD = "rounded-[12px] border bg-card p-6";
 export default async function CampaignsPage() {
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
-  // Visiting also charges new spend, at most a few times a minute.
-  if (await hit(`outreach-sync:${accountId}`, 4, 60)) {
-    await syncOutreach(accountId).catch((error) => console.error("Outreach sync failed:", error.message));
+  // Visiting also charges new spend, at most once a minute per account and 4 times globally.
+  if ((await hit(`outreach-sync:${accountId}`, 1, 60)) && (await hit("usage-read:visits", 4, 60))) {
+    const allowed = await guardProvider(accountId).then(
+      () => true,
+      (e) => {
+        if (e instanceof Busy) return false;
+        throw e;
+      },
+    );
+    if (allowed) {
+      await syncOutreach(accountId).catch((error) => console.error("Outreach sync failed:", error.message));
+      runJobsSoon();
+    }
   }
   const project = await projectFor(accountId);
   const [wallet] = await db.select().from(wallets).where(eq(wallets.accountId, accountId));
+  const [account] = await db
+    .select({ status: accounts.status })
+    .from(accounts)
+    .where(eq(accounts.id, accountId));
   const available = wallet.balanceMicros - wallet.heldMicros;
 
   if (!project || project.status === "failed") {
@@ -72,11 +89,15 @@ export default async function CampaignsPage() {
     );
   }
 
-  const campaigns = await listCampaigns(project).catch((error) => {
-    console.error("Campaign list failed:", error.message);
-    return null;
-  });
+  const { busy: campaignsBusy, list: campaigns } = await guardProvider(accountId)
+    .then(async () => ({ busy: false, list: await listCampaigns(project) }))
+    .catch((error) => {
+      if (error instanceof Busy) return { busy: true, list: null };
+      console.error("Campaign list failed:", error.message);
+      return { busy: false, list: null };
+    });
   const daily = await dailyPriceMicros(project.dailyBudgetUsd);
+  const chosen = await dailyPriceMicros(project.chosenBudgetUsd);
 
   return (
     <>
@@ -86,12 +107,19 @@ export default async function CampaignsPage() {
           <h2 id="budget-title" className="text-base font-semibold">
             Email budget
           </h2>
-          {project.dailyBudgetUsd < project.chosenBudgetUsd && (
-            <FormAlert message="Sending is paused or lowered because your credit no longer covers your daily budget. It goes back up automatically after a top-up." />
+          {account?.status === "active" && daily < chosen && (
+            <FormAlert
+              message={
+                daily === 0
+                  ? "Sending stopped because your credit no longer covers a daily budget. It resumes automatically after a top-up."
+                  : `Your credit covers ${money(daily)} a day, less than the ${money(chosen)} you chose. Your budget goes back up automatically after a top-up.`
+              }
+            />
           )}
-          <dl className="grid gap-4 sm:grid-cols-3">
+          <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               ["Per day, up to", money(daily)],
+              ["Your daily budget", money(chosen)],
               ["Available credit", money(available)],
               ["Reserved for campaigns", money(project.holdMicros)],
             ].map(([label, value]) => (
@@ -103,15 +131,18 @@ export default async function CampaignsPage() {
           </dl>
           <p className="text-sm text-muted-foreground">
             We reserve {HOLD_DAYS} days of budget from your credit and charge only for emails sent. The amount
-            you enter is rounded down to the nearest step we can send. Sending stops when your credit can no
-            longer cover the reservation.{" "}
+            you enter is rounded down to the nearest step we can send. If your credit covers less, we lower the
+            daily amount and raise it again after a top-up.{" "}
             <Link href="/app/billing" className={LINK}>
               Top up
             </Link>
           </p>
           <div className="max-w-[320px]">
             {/* Rounded up, so saving the shown value keeps the same budget. */}
-            <BudgetForm current={Math.ceil(daily / 1_000_000)} />
+            <BudgetForm current={Math.ceil(chosen / 1_000_000)} />
+          </div>
+          <div className="border-t pt-4">
+            <AutoManageForm enabled={project.autoManage} />
           </div>
         </section>
 
@@ -119,6 +150,7 @@ export default async function CampaignsPage() {
           <h2 id="campaigns-title" className="mb-4 text-base font-semibold">
             Campaigns
           </h2>
+          {campaignsBusy && <FormAlert message="We're busy right now. Please refresh in a moment." />}
           {!campaigns ? (
             <FormAlert message="We couldn't load your campaigns. Please refresh in a moment." />
           ) : campaigns.length === 0 ? (
@@ -136,7 +168,11 @@ export default async function CampaignsPage() {
                 <tbody className="divide-y border-t">
                   {campaigns.map((c) => (
                     <tr key={c.id}>
-                      <td className="py-3 pr-4 font-medium">{c.name}</td>
+                      <td className="py-3 pr-4 font-medium">
+                        <Link href={`/app/campaigns/${c.id}`} className={LINK}>
+                          {c.name}
+                        </Link>
+                      </td>
                       <td className="py-3 pr-4">
                         <Badge variant={c.status === "outreach" ? "default" : "secondary"}>
                           {STATUS[c.status] ?? "Not sending"}

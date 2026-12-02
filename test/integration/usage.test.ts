@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pool } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
-import { InsufficientCredits } from "@/server/billing/charge";
+import { Busy, expireStaleHolds, InsufficientCredits, withCharge } from "@/server/billing/charge";
+import { AccountSuspended } from "@/server/billing/rebalance";
 import { findEmail, searchPeople } from "@/server/leads/service";
 import { truncateAll } from "../setup/db";
 
@@ -87,6 +88,102 @@ describe("charging", () => {
   it("refuses a suspended account", async () => {
     await fund(1_000_000);
     await pool.query("update accounts set status = 'suspended'");
-    await expect(search()).rejects.toBeInstanceOf(InsufficientCredits);
+    await expect(search()).rejects.toBeInstanceOf(AccountSuspended);
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it("records hold status for captured, released, open and excess cost", async () => {
+    await fund(100_000);
+    provider.mockImplementationOnce(reply({ email: "a@c.com", meta: { credits_charged: 1.5 } }));
+    await findEmail(accountId, { first_name: "A", last_name: "B", company_domain: "c.com" });
+    const [h1] = (await pool.query("select status, captured_micros, provider_micros from holds")).rows;
+    expect(h1).toEqual({ status: "captured", captured_micros: "18000", provider_micros: "15000" });
+
+    // Cost above hold: captured = hold, absorbed = excess
+    provider.mockImplementationOnce(reply({ email: "a@c.com", meta: { credits_charged: 2.5 } }));
+    await findEmail(accountId, { first_name: "A", last_name: "B", company_domain: "c.com" });
+    const [h2] = (
+      await pool.query("select status, captured_micros, absorbed_micros from holds order by created_at desc limit 1")
+    ).rows;
+    expect(h2).toEqual({ status: "captured", captured_micros: "18000", absorbed_micros: "12000" });
+
+    // 402 -> released
+    provider.mockImplementationOnce(reply({}, 402));
+    await expect(findEmail(accountId, { first_name: "A", last_name: "B", company_domain: "c.com" })).rejects.toThrow();
+    const [h3] = (
+      await pool.query("select status from holds order by created_at desc limit 1")
+    ).rows;
+    expect(h3.status).toBe("released");
+
+    // 502 -> stays open
+    provider.mockImplementationOnce(reply({}, 502));
+    await expect(findEmail(accountId, { first_name: "A", last_name: "B", company_domain: "c.com" })).rejects.toThrow();
+    const [h4] = (
+      await pool.query("select status from holds order by created_at desc limit 1")
+    ).rows;
+    expect(h4.status).toBe("open");
+  });
+
+  it("caps open holds at 3 per account with Busy", async () => {
+    await fund(200_000);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const slow = () =>
+      withCharge(accountId, "email_lookup_basic", 18_000, async () => {
+        await gate;
+        return { result: "ok", costMicros: 18_000, providerMicros: 15_000 };
+      });
+    const p1 = slow();
+    const p2 = slow();
+    const p3 = slow();
+    await vi.waitFor(
+      async () => {
+        const [{ count }] = (await pool.query("select count(*) from holds where status = 'open'")).rows;
+        expect(Number(count)).toBe(3);
+      },
+      { timeout: 15_000, interval: 200 },
+    );
+    await expect(slow()).rejects.toBeInstanceOf(Busy);
+    release();
+    await Promise.all([p1, p2, p3]);
+  });
+
+  it("expires holds older than 24h and absorbs late settlements", async () => {
+    await fund(100_000);
+    let settle!: () => void;
+    const gate = new Promise<void>((r) => {
+      settle = r;
+    });
+    const pending = withCharge(accountId, "email_lookup_basic", 18_000, async () => {
+      await gate;
+      return { result: "ok", costMicros: 18_000, providerMicros: 15_000 };
+    });
+    await vi.waitFor(
+      async () => {
+        const [{ count }] = (await pool.query("select count(*) from holds where status = 'open'")).rows;
+        expect(Number(count)).toBe(1);
+      },
+      { timeout: 15_000, interval: 200 },
+    );
+    // 23 hours old: stays open
+    await pool.query("update holds set created_at = now() - interval '23 hours'");
+    expect(await expireStaleHolds()).toBe(0);
+
+    // 25 hours old: expired
+    await pool.query("update holds set created_at = now() - interval '25 hours'");
+    expect(await expireStaleHolds()).toBe(1);
+    const [expiredRow] = (await pool.query("select status from holds")).rows;
+    expect(expiredRow.status).toBe("expired");
+
+    // Late settlement charges nothing and stores absorbed_micros
+    settle();
+    await pending;
+    const [settledRow] = (await pool.query("select status, absorbed_micros, provider_micros from holds")).rows;
+    expect(settledRow).toEqual({ status: "expired", absorbed_micros: "18000", provider_micros: "15000" });
+    const [w] = (await pool.query("select balance_micros, held_micros from wallets")).rows;
+    expect(Number(w.balance_micros)).toBe(100_000);
+    expect(Number(w.held_micros)).toBe(0);
   });
 });

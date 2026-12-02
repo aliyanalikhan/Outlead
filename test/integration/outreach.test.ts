@@ -11,8 +11,11 @@ import { toDomain } from "@/server/outreach/domain";
 import {
   createProject,
   listCampaigns,
+  OutreachError,
   projectFor,
+  pushForAccount,
   pushProject,
+  setAutoManage,
   setDailyBudget,
   syncOutreach,
 } from "@/server/outreach/service";
@@ -32,6 +35,7 @@ let upstream: {
   status: string;
   spend: Record<string, number>;
   autopilot: boolean;
+  autopilotPatches: Record<string, unknown>[];
   refuse?: number; // every write answers this and changes nothing
   lose?: boolean; // a budget PATCH is applied, then answered 502
   usageStatus?: number;
@@ -81,7 +85,11 @@ const provider: typeof fetch = async (input, init) => {
     return Response.json({}, { status: upstream.lose ? 502 : 200 });
   }
   if (path.endsWith("/autopilot")) {
-    if (method === "PATCH") upstream.autopilot = JSON.parse(String(init!.body)).autopilot_enabled;
+    if (method === "PATCH") {
+      const parsed = JSON.parse(String(init!.body));
+      upstream.autopilotPatches.push(parsed);
+      upstream.autopilot = parsed.autopilot_enabled;
+    }
     return Response.json({ autopilot_enabled: upstream.autopilot, auto_reply_enabled: true });
   }
   if (path.startsWith("/autogtm/campaigns")) {
@@ -106,7 +114,7 @@ async function newAccount() {
 
 beforeEach(async () => {
   await truncateAll();
-  upstream = { budget: null, status: "ready", spend: {}, autopilot: true };
+  upstream = { budget: null, status: "ready", spend: {}, autopilot: true, autopilotPatches: [] };
   gate = undefined;
   calls.length = 0;
   vi.stubGlobal("fetch", provider);
@@ -516,7 +524,7 @@ describe("cron tick", () => {
     upstream.usageStatus = 500;
     const failed = await GET(request());
     expect(failed.status).toBe(200);
-    expect(await failed.json()).toEqual({ ran: 0, failed: ["sync"] });
+    expect(await failed.json()).toEqual({ ran: 0, failed: ["sync", "reconcile"] });
     upstream.usageStatus = undefined;
     expect(await (await GET(request())).json()).toEqual({ ran: 0 });
   });
@@ -528,7 +536,7 @@ describe("cron tick", () => {
     const past = Date.now() - 36_000;
     // Only the route's start time is in the past, so its deadline has already gone by.
     vi.spyOn(Date, "now").mockReturnValueOnce(past);
-    expect(await (await GET(started)).json()).toEqual({ ran: 0, failed: ["sync"] });
+    expect(await (await GET(started)).json()).toEqual({ ran: 0, failed: ["sync", "reconcile"] });
   });
 });
 
@@ -649,5 +657,63 @@ describe("top-up", () => {
     upstream.refuse = 429;
     await expect(pushProject(id)).rejects.toThrow("429");
     expect(await budgets()).toEqual([10, 10, 10]);
+  });
+});
+
+describe("auto-manage", () => {
+  it("turns auto-manage off on project creation and stores false", async () => {
+    expect(upstream.autopilot).toBe(true);
+    await pool.query("update wallets set balance_micros = 10000000 where account_id = $1", [accountId]);
+    await createProject(accountId, "acme.com");
+    expect(upstream.autopilot).toBe(false);
+    expect((await projectFor(accountId))?.autoManage).toBe(false);
+    expect(upstream.autopilotPatches).toEqual([{ autopilot_enabled: false }]);
+  });
+
+  it("enforces the stored auto-manage choice on write and sync, and sends only autopilot_enabled", async () => {
+    await ready(40);
+    await setAutoManage(accountId, true);
+    expect(upstream.autopilot).toBe(true);
+    expect((await projectFor(accountId))?.autoManage).toBe(true);
+
+    // Changed outside Outlead: next sync puts it back.
+    upstream.autopilot = false;
+    await syncOutreach(accountId, DAY(1));
+    expect(upstream.autopilot).toBe(true);
+
+    for (const body of upstream.autopilotPatches) {
+      expect(Object.keys(body)).toEqual(["autopilot_enabled"]);
+    }
+  });
+
+  it("turns auto-manage off upstream while suspended and restores it when active", async () => {
+    await ready(40);
+    await setAutoManage(accountId, true);
+    expect(upstream.autopilot).toBe(true);
+
+    await pool.query("update accounts set status = 'suspended' where id = $1", [accountId]);
+    await syncOutreach(accountId, DAY(1));
+    expect(upstream.autopilot).toBe(false);
+    expect((await projectFor(accountId))?.autoManage).toBe(true);
+
+    // pushForAccount also enforces off while suspended.
+    upstream.autopilot = true;
+    await pushForAccount(accountId, DAY(1));
+    expect(upstream.autopilot).toBe(false);
+
+    // Restored when account returns to active.
+    await pool.query("update accounts set status = 'active' where id = $1", [accountId]);
+    await syncOutreach(accountId, DAY(2));
+    expect(upstream.autopilot).toBe(true);
+  });
+
+  it("refuses setAutoManage when suspended or project is not ready", async () => {
+    await pool.query("update wallets set balance_micros = 10000000 where account_id = $1", [accountId]);
+    await createProject(accountId, "acme.com");
+    await expect(setAutoManage(accountId, true)).rejects.toBeInstanceOf(OutreachError);
+
+    await syncOutreach(accountId, DAY(1));
+    await pool.query("update accounts set status = 'suspended' where id = $1", [accountId]);
+    await expect(setAutoManage(accountId, true)).rejects.toBeInstanceOf(AccountSuspended);
   });
 });

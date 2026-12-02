@@ -1,6 +1,7 @@
 import { waitUntil } from "@vercel/functions";
 import { handlePaddleEvent } from "@/server/billing/events";
 import { paddleServer } from "@/server/billing/paddle";
+import { runJobsSoon } from "@/server/jobs/run";
 import { pushForAccount } from "@/server/outreach/service";
 
 export const runtime = "nodejs";
@@ -30,5 +31,6 @@ export async function POST(request: Request) {
   const accountId = await handlePaddleEvent(event, rawBody); // a throw answers 500
   // The provider is called after the money is committed and without delaying Paddle's answer.
   if (accountId) waitUntil(pushForAccount(accountId));
+  runJobsSoon();
   return Response.json({ received: true });
 }

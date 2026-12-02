@@ -14,7 +14,7 @@ import { resetEmailMessage, verifyEmailMessage } from "@/lib/email-templates";
 
 const vercelOrigin = (host: string | undefined) => (host ? `https://${host}` : undefined);
 
-const baseURL =
+export const baseURL =
   process.env.BETTER_AUTH_URL ||
   vercelOrigin(process.env.VERCEL_BRANCH_URL || process.env.VERCEL_URL) ||
   "http://localhost:3000";
