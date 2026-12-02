@@ -14,10 +14,10 @@ const option = (usd: number, priceId: string): TopUpOption => ({
 });
 
 export const PACKS: TopUpOption[] = [
-  option(50, "pri_01m8radqdr96vz5y06xpbvtdrm"),
-  option(100, "pri_01m8radr0pxmqjjr7gs6dpj3ew"),
-  option(300, "pri_01m8rd56stymnmhavhxt8ymqa6"),
-  option(500, "pri_01m8rd572h8n15mz6b67s35bw6"),
-  option(1000, "pri_01m8rd579mzm09061x95spge3y"),
-  option(3000, "pri_01m8rd57gz71bvtafwe4v7w0xf"),
+  option(50, "pri_01m8tfr997ef45b294xnkedcej"),
+  option(100, "pri_01m8tfr9m1vmj17s8czev7h0yf"),
+  option(300, "pri_01m8tfr9yvn70rcj1kgjhp1crg"),
+  option(500, "pri_01m8tfra9x3xtwrd5cnrrytq3t"),
+  option(1000, "pri_01m8tfranfxb0f2hxx0eyha6v0"),
+  option(3000, "pri_01m8tfrb0jw7amj4xwrfeegat1"),
 ];
