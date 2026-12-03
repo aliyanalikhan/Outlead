@@ -179,6 +179,7 @@ test("password reset replaces the password and ends other sessions", async ({
   browser,
   baseURL,
 }) => {
+  test.setTimeout(90_000); // sign-up, a reset and four log-ins against a remote database
   const account = await signUpAndVerify(page);
   await context.clearCookies();
 
