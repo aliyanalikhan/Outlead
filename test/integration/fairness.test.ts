@@ -84,7 +84,7 @@ describe("tenant fairness and provider limits", () => {
 
     const flood = Promise.allSettled(Array.from({ length: 100 }, () => gateway.listInbox(accountA)));
     const bResult = await gateway.listInbox(accountB);
-    expect(bResult).toEqual([]);
+    expect(bResult).toEqual({ contacts: [], total: 0, hasMore: false });
     release();
     const settled = await flood;
     const okCount = settled.filter((r) => r.status === "fulfilled").length;
