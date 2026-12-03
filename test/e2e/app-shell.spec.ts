@@ -1,8 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, signUpAndVerify, test, uniqueEmail } from "./helpers";
 
-// Campaigns and Inbox show the sample for a new account.
-const SECTIONS = ["Leads", "Analytics", "Billing", "Settings"];
+const SECTIONS = ["Leads", "Campaigns", "Inbox", "Analytics", "Billing", "Settings"];
 const BANNER = "Add credits to unlock Outlead";
 // Billing and Analytics do not carry the locked-page banner.
 const NO_BANNER = ["Billing", "Analytics"];
@@ -16,9 +15,9 @@ async function shot(page: Page, name: string) {
 test("a new user lands on the Overview", async ({ page }) => {
   await signUpAndVerify(page);
   await page.waitForURL((url) => url.pathname === "/app");
-  await expect(page.getByText("Sample data.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Set up your company" })).toHaveAttribute("href", "/app?real=1");
-  await expect(page.getByRole("link", { name: "Buy credits" })).toHaveAttribute("href", "/app/billing");
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await expect(page.getByText(BANNER)).toHaveCount(1);
+  await expect(page.locator('nav[aria-label="App"] a[aria-current="page"]')).toHaveAttribute("href", "/app");
   // No credit means no project, so nothing is read from the provider.
   await expect(page.getByText("Analysing")).toHaveCount(0);
 });
@@ -36,10 +35,8 @@ test("every section is reachable, with logout available", async ({ page }) => {
     await expect(userButton(page, account.name)).toBeVisible();
     await shot(page, `app-${label.toLowerCase()}`);
   }
-  for (const path of ["/app/campaigns", "/app/inbox"]) {
-    await page.goto(path);
-    await expect(page.getByRole("link", { name: "Buy credits" })).toHaveAttribute("href", "/app/billing");
-  }
+  await page.goto("/app/campaigns");
+  await expect(page.getByRole("link", { name: "Buy credits" })).toHaveAttribute("href", "/app/billing");
   await page.goto("/app/billing");
   await expect(page.getByText("$0.00", { exact: true })).toBeVisible();
   await expect(page.getByRole("slider", { name: "Top-up amount" })).toBeVisible();

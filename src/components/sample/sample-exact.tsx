@@ -1,7 +1,7 @@
 /* eslint-disable */
 // @ts-nocheck
 // Generated once from the owner's design file `Outlead App v1.dc.html`: its markup and sample data.
-// Word for word, for local development only.
+// Word for word, for local development only: no build may import it outside a development check.
 "use client";
 
 import { Fragment, useState } from "react";

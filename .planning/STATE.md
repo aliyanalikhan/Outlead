@@ -118,3 +118,4 @@ Resume file: None
 | 2026-12-03 | Full v1 design with sample data | quick/20261203-app-v1-sample |
 | 2026-12-03 | v1 design shown exactly | quick/20261203-app-v1-exact |
 | 2026-12-03 | Landing page shown exactly as the PDF (local) | quick/20261203-landing-exact |
+| 2026-12-03 | No sample data in builds; pushed | quick/20261203-no-sample-live |

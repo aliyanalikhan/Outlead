@@ -4,7 +4,6 @@ import { AppSidebar } from "@/components/app-shell/app-sidebar";
 import { MobileTopBar } from "@/components/app-shell/mobile-top-bar";
 import { TopBar } from "@/components/app-shell/top-bar";
 import { FormAlert } from "@/components/auth/auth-ui";
-import { SampleGate } from "@/components/sample/sample-gate";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
@@ -36,36 +35,44 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     project?.status === "ready"
       ? (await listCampaigns(accountId).catch(() => [])).filter((c) => c.status !== "archived")
       : [];
-  return (
-    <SampleGate
-      // Without an analysed company there is nothing of the account's own to show yet.
-      enabled={!project && account?.status === "active"}
-      name={user.name}
-      email={user.email}
-      creditLabel={creditLabel}
-    >
-      <SidebarProvider className="app-theme" style={{ "--sidebar-width": "232px" } as CSSProperties}>
-        <AppSidebar
-          name={user.name}
-          email={user.email}
-          unlocked={unlocked}
-          domain={project?.domain ?? null}
-          creditLabel={creditLabel}
-          campaigns={campaigns}
-        />
-        <SidebarInset className="min-w-0">
-          <MobileTopBar creditLabel={creditLabel} />
-          <TopBar domain={project?.domain ?? null} campaigns={campaigns} />
-          <div className="w-full p-4 pb-16 text-[13.5px] md:p-7 md:pb-16">
-            {account?.status === "suspended" && (
-              <div className="mb-6">
-                <FormAlert message="Your account is suspended. You can view your data and billing history, but sending, replies, searches and top-ups are off. Contact support." />
-              </div>
-            )}
-            {children}
-          </div>
-        </SidebarInset>
-      </SidebarProvider>
-    </SampleGate>
+  const shell = (
+    <SidebarProvider className="app-theme" style={{ "--sidebar-width": "232px" } as CSSProperties}>
+      <AppSidebar
+        name={user.name}
+        email={user.email}
+        unlocked={unlocked}
+        domain={project?.domain ?? null}
+        creditLabel={creditLabel}
+        campaigns={campaigns}
+      />
+      <SidebarInset className="min-w-0">
+        <MobileTopBar creditLabel={creditLabel} />
+        <TopBar domain={project?.domain ?? null} campaigns={campaigns} />
+        <div className="w-full p-4 pb-16 text-[13.5px] md:p-7 md:pb-16">
+          {account?.status === "suspended" && (
+            <div className="mb-6">
+              <FormAlert message="Your account is suspended. You can view your data and billing history, but sending, replies, searches and top-ups are off. Contact support." />
+            </div>
+          )}
+          {children}
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
   );
+  // Sample screens exist on a developer's machine only; no build contains them.
+  if (process.env.NODE_ENV === "development") {
+    const { SampleGate } = await import("@/components/sample/sample-gate");
+    return (
+      <SampleGate
+        // Without an analysed company there is nothing of the account's own to show yet.
+        enabled={!project && account?.status === "active"}
+        name={user.name}
+        email={user.email}
+        creditLabel={creditLabel}
+      >
+        {shell}
+      </SampleGate>
+    );
+  }
+  return shell;
 }

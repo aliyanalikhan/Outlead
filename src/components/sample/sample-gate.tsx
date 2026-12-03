@@ -2,7 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { UserMenu } from "@/components/app-shell/user-menu";
-import { SampleApp } from "./sample-app";
+import { ExactSample } from "./sample-exact";
 
 // The pages the design covers, and the view of the sample each one opens on.
 const VIEWS: Record<string, object> = {
@@ -37,6 +37,6 @@ export function SampleGate({
   if (!initial) return children;
   return (
     // Keyed, so following a link to another page opens that page's view.
-    <SampleApp key={pathname} initial={initial} credit={creditLabel} userMenu={<UserMenu name={name} email={email} />} />
+    <ExactSample key={pathname} initial={initial} credit={creditLabel} userMenu={<UserMenu name={name} email={email} />} />
   );
 }
