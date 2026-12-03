@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { UserMenu } from "@/components/app-shell/user-menu";
 import { SampleApp } from "./sample-app";
 
@@ -16,7 +16,7 @@ const VIEWS: Record<string, object> = {
   "/app/setup/auto-replies": { view: "settings", page: "auto" },
 };
 
-/** Shows the design with sample data in place of the locked pages. `/app/sample` always shows it. */
+/** Shows the design with sample data until there is a project of one's own. `/app/sample` always shows it. */
 export function SampleGate({
   enabled,
   name,
@@ -31,7 +31,9 @@ export function SampleGate({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const initial = pathname === "/app/sample" ? VIEWS["/app"] : enabled ? VIEWS[pathname] : undefined;
+  // `?real=1` (the New campaign button) opens the working page behind the sample.
+  const real = useSearchParams().has("real");
+  const initial = pathname === "/app/sample" ? VIEWS["/app"] : enabled && !real ? VIEWS[pathname] : undefined;
   if (!initial) return children;
   return (
     // Keyed, so following a link to another page opens that page's view.

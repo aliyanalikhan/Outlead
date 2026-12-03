@@ -38,8 +38,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       : [];
   return (
     <SampleGate
-      // An account with no credit and no project has nothing of its own to show yet.
-      enabled={!unlocked && account?.status === "active"}
+      // Without an analysed company there is nothing of the account's own to show yet.
+      enabled={!project && account?.status === "active"}
       name={user.name}
       email={user.email}
       creditLabel={creditLabel}

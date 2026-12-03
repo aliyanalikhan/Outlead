@@ -124,8 +124,23 @@ section[id] {
 }
 
 /* The sample screens carry the design's own inline styles; these cover hover and phones. */
+/* What the design file's own style sheet and the browser defaults give it. */
+.sample-root {
+  line-height: normal;
+  -webkit-font-smoothing: antialiased;
+}
+/* The design was drawn without the box-sizing reset. */
+.sample-root :not(input, textarea, select, button) {
+  box-sizing: content-box;
+}
 .sample-root a {
-  color: inherit;
+  color: #0a0a0a;
+}
+.sample-root a:hover {
+  color: #0b8a5a;
+}
+.sample-root input[type="range"] {
+  accent-color: #0a0a0a;
 }
 .sample-hover-bg:hover {
   background: #ededeb !important;

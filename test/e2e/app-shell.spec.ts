@@ -17,7 +17,7 @@ test("a new user lands on the Overview", async ({ page }) => {
   await signUpAndVerify(page);
   await page.waitForURL((url) => url.pathname === "/app");
   await expect(page.getByText("Sample data.")).toBeVisible();
-  await expect(page.getByText(BANNER)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Set up your company" })).toHaveAttribute("href", "/app?real=1");
   await expect(page.getByRole("link", { name: "Buy credits" })).toHaveAttribute("href", "/app/billing");
   // No credit means no project, so nothing is read from the provider.
   await expect(page.getByText("Analysing")).toHaveCount(0);
