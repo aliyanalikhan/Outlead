@@ -29,12 +29,11 @@ function compose(profile: Parameters<typeof composeInstructions>[0], own: string
   return composed.text;
 }
 
-const save = (page: string, task: (accountId: string) => Promise<void>) =>
-  runAction("", task, [`/app/setup/${page}`]);
+const save = (task: (accountId: string) => Promise<void>) => runAction("", task, ["/app/setup"]);
 
 export async function saveProfileAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const campaignId = campaignOf(formData);
-  return save("company", async (accountId) => {
+  return save(async (accountId) => {
     const profile = await saveProfile(accountId, {
       about: text(formData, "about"),
       facts: text(formData, "facts"),
@@ -50,7 +49,7 @@ export async function saveProfileAction(_prev: FormState, formData: FormData): P
 
 export async function saveTargetingAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const campaignId = campaignOf(formData);
-  return save("targeting", async (accountId) => {
+  return save(async (accountId) => {
     const campaign = await getCampaign(accountId, campaignId);
     if (!campaign.targetingEditable) throw new OutreachError("This campaign's targeting can't be changed.");
     const changed = changedTargeting(campaign.definition, readTargeting(formData));
@@ -62,7 +61,7 @@ export async function saveTargetingAction(_prev: FormState, formData: FormData):
 }
 
 export async function saveScheduleAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  return save("schedule", async (accountId) => {
+  return save(async (accountId) => {
     if (formData.get("useSystemSchedule") === "on") {
       await updateCampaign(accountId, campaignOf(formData), { useSystemSchedule: true });
       return;
@@ -77,7 +76,7 @@ export async function saveScheduleAction(_prev: FormState, formData: FormData): 
 }
 
 export async function saveEmailSequenceAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  return save("email", async (accountId) => {
+  return save(async (accountId) => {
     const own = splitInstructions(text(formData, "instructions")).customInstructions;
     await updateCampaign(accountId, campaignOf(formData), {
       instructions: compose(await getProfile(accountId), own),
@@ -89,7 +88,7 @@ export async function saveEmailSequenceAction(_prev: FormState, formData: FormDa
 
 export async function saveMyCopyAction(_prev: FormState, formData: FormData): Promise<FormState> {
   let warnings: string[] = [];
-  const result = await save("email", async (accountId) => {
+  const result = await save(async (accountId) => {
     const mode = text(formData, "mode");
     const body = text(formData, "body");
     if (mode === "my_copy" && !body) throw new OutreachError("Write your email before switching to your own copy.");
@@ -105,11 +104,11 @@ export async function saveMyCopyAction(_prev: FormState, formData: FormData): Pr
 
 export async function setMyCopySourceAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const source = formData.get("source") === "project" ? "project" : "campaign";
-  return save("email", (accountId) => setMyCopySource(accountId, campaignOf(formData), source));
+  return save((accountId) => setMyCopySource(accountId, campaignOf(formData), source));
 }
 
 export async function saveAutoReplyAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  return save("auto-replies", (accountId) =>
+  return save((accountId) =>
     updateAutoReply(accountId, {
       autoReplyEnabled: formData.get("autoReplyEnabled") === "on",
       delayMinutes: Number(formData.get("delayMinutes") ?? 0),

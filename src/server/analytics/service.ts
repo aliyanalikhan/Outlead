@@ -58,3 +58,21 @@ export async function getCustomerAnalytics(accountId: string, window: AnalyticsW
     campaigns: metrics.campaigns,
   };
 }
+
+/** Outreach credit charged per UTC day, oldest first, with quiet days as zero. */
+export async function getDailySpend(accountId: string, days = 14) {
+  const now = new Date();
+  const dates = Array.from({ length: days }, (_, i) =>
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (days - 1 - i)))
+      .toISOString()
+      .slice(0, 10),
+  );
+  const rows = await db
+    .select({ day: outreachSpend.day, charged: sql<string>`sum(${outreachSpend.chargedMicros})` })
+    .from(outreachSpend)
+    .innerJoin(expleeProjects, eq(expleeProjects.id, outreachSpend.projectId))
+    .where(and(eq(expleeProjects.accountId, accountId), gte(outreachSpend.day, dates[0])))
+    .groupBy(outreachSpend.day);
+  const byDay = new Map(rows.map((r) => [r.day, Number(r.charged)]));
+  return dates.map((day) => ({ day, micros: byDay.get(day) ?? 0 }));
+}

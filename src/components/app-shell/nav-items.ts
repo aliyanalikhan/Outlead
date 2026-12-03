@@ -1,21 +1,17 @@
 import {
   Building2,
-  CalendarClock,
   ChartColumn,
   CreditCard,
   Inbox,
   LayoutDashboard,
-  ListOrdered,
   MailCheck,
-  Reply,
   Send,
   Settings,
-  Target,
   Users,
   type LucideIcon,
 } from "lucide-react";
 
-export type NavGroup = "main" | "setup" | "account";
+export type NavGroup = "main" | "account";
 
 export type NavItem = {
   slug: string;
@@ -28,9 +24,9 @@ export type NavItem = {
   emptyBody?: string;
 };
 
-/** The one list behind the sidebar and the locked section pages. Order is display order. */
+/** The one list behind the top bar, the account menu and the locked section pages. */
 export const navItems: NavItem[] = [
-  { slug: "overview", label: "Overview", href: "/app", icon: LayoutDashboard, group: "main" },
+  { slug: "overview", label: "Home", href: "/app", icon: LayoutDashboard, group: "main" },
   {
     slug: "leads",
     label: "Leads",
@@ -55,7 +51,7 @@ export const navItems: NavItem[] = [
   },
   {
     slug: "inbox",
-    label: "Inbox",
+    label: "Replies",
     href: "/app/inbox",
     icon: Inbox,
     group: "main",
@@ -87,58 +83,15 @@ export const navItems: NavItem[] = [
       "Track emails sent, replies, hot leads and credit spend for every campaign. Buy credits to see your numbers.",
   },
   {
-    slug: "setup-company",
-    label: "Company profile",
-    href: "/app/setup/company",
+    slug: "setup",
+    label: "Setup",
+    href: "/app/setup",
     icon: Building2,
-    group: "setup",
+    group: "main",
     locked: true,
     emptyTitle: "Tell Outlead about your company",
     emptyBody:
-      "Add the facts your agent can use when it writes emails and answers replies. Buy credits to set up your company profile.",
-  },
-  {
-    slug: "setup-targeting",
-    label: "Targeting",
-    href: "/app/setup/targeting",
-    icon: Target,
-    group: "setup",
-    locked: true,
-    emptyTitle: "Choose who to reach",
-    emptyBody:
-      "Set the roles, regions, company sizes and offer your campaign aims at. Buy credits to set up targeting.",
-  },
-  {
-    slug: "setup-schedule",
-    label: "Schedule",
-    href: "/app/setup/schedule",
-    icon: CalendarClock,
-    group: "setup",
-    locked: true,
-    emptyTitle: "Pick when emails go out",
-    emptyBody: "Choose the days your campaign is allowed to send. Buy credits to set up your schedule.",
-  },
-  {
-    slug: "setup-auto-replies",
-    label: "Auto-replies",
-    href: "/app/setup/auto-replies",
-    icon: Reply,
-    group: "setup",
-    locked: true,
-    emptyTitle: "Let the agent answer replies",
-    emptyBody:
-      "Decide whether replies are answered automatically, how long it waits, and who is copied. Buy credits to set up auto-replies.",
-  },
-  {
-    slug: "setup-email",
-    label: "Email sequence",
-    href: "/app/setup/email",
-    icon: ListOrdered,
-    group: "setup",
-    locked: true,
-    emptyTitle: "Shape the emails",
-    emptyBody:
-      "Set the instructions, follow-ups and language your emails use, or write your own copy. Buy credits to set up your email sequence.",
+      "Set your company profile, targeting, schedule, auto-replies and emails. Buy credits to set up your campaigns.",
   },
   { slug: "billing", label: "Billing", href: "/app/billing", icon: CreditCard, group: "account" },
   { slug: "settings", label: "Settings", href: "/app/settings", icon: Settings, group: "account" },

@@ -3,31 +3,29 @@ import Link from "next/link";
 import { LockedSection } from "@/components/app-shell/locked-section";
 import { PageTitle } from "@/components/app-shell/page-title";
 import { FormAlert, LINK } from "@/components/auth/auth-ui";
-import { ContactList } from "@/components/inbox/contact-list";
+import { ReplyBoard } from "@/components/inbox/reply-board";
+import { ReplyDrawer } from "@/components/inbox/reply-drawer";
+import { ThreadView } from "@/components/inbox/thread-view";
 import { AutoRefresh } from "@/components/outreach/forms";
 import { ProjectState } from "@/components/overview/project-state";
 import { CampaignPicker } from "@/components/setup/campaign-picker";
-import { Pager } from "@/components/ui/pager";
+import { orNull } from "@/components/setup/fallback";
 import { ensureAccount } from "@/db/ensure-account";
-import { Busy } from "@/server/billing/charge";
-import { listInbox } from "@/server/gateway";
-import { GatewayError, NotFound } from "@/server/gateway/errors";
+import { parseOpen } from "@/lib/board";
+import { getThread, listInbox } from "@/server/gateway";
 import { requireUser } from "@/server/session";
 import { loadSetupContext } from "@/server/setup/context";
 
-export const metadata: Metadata = { title: "Inbox" };
+export const metadata: Metadata = { title: "Replies" };
+export const maxDuration = 60;
 
-const TABS = [
-  { key: "need_reply", label: "Needs reply" },
-  { key: "replied", label: "Replied" },
-  { key: "sent", label: "Sent" },
-] as const;
-const LIMIT = 50;
+// shortcut: the board shows the newest 100 of each list; add paging once accounts outgrow that.
+const LIMIT = 100;
 
-export default async function InboxPage({
+export default async function RepliesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; offset?: string; campaign?: string }>;
+  searchParams: Promise<{ campaign?: string; open?: string }>;
 }) {
   const sp = await searchParams;
   const user = await requireUser();
@@ -37,62 +35,69 @@ export default async function InboxPage({
   if (context.state === "project") {
     return (
       <>
-        <PageTitle>Inbox</PageTitle>
+        <PageTitle>Replies</PageTitle>
         <ProjectState project={context.project} available={context.available} />
       </>
     );
   }
 
-  const tab = TABS.find((t) => t.key === sp.tab)?.key ?? "need_reply";
-  const offset = /^\d{1,7}$/.test(sp.offset ?? "") ? Number(sp.offset) : 0;
-  // Without a campaign in the address the inbox shows all of them.
-  const campaignId = context.state === "ready" && sp.campaign ? (context.selected ?? undefined) : undefined;
-  const result =
-    context.state === "ready"
-      ? await listInbox(accountId, campaignId, { tab, limit: LIMIT, offset }).catch((error) => {
-          if (error instanceof Busy || error instanceof GatewayError || error instanceof NotFound) return null;
-          throw error;
-        })
-      : null;
-  const href = (next: { tab?: string; offset?: number }) =>
-    `/app/inbox?tab=${next.tab ?? tab}&offset=${next.offset ?? 0}${campaignId ? `&campaign=${campaignId}` : ""}`;
+  const ready = context.state === "ready" ? context : null;
+  // Without a campaign in the address the board shows all of them.
+  const campaignId = ready && sp.campaign ? (ready.selected ?? undefined) : undefined;
+  const open = parseOpen(sp.open);
+  const [waiting, answered, thread] = await Promise.all([
+    ready ? orNull(listInbox(accountId, campaignId, { tab: "need_reply", limit: LIMIT })) : null,
+    ready ? orNull(listInbox(accountId, campaignId, { tab: "replied", limit: LIMIT })) : null,
+    // The gateway checks that the campaign belongs to this account.
+    open ? orNull(getThread(accountId, open.campaignId, open.personId)) : null,
+  ]);
+  const contacts = [
+    ...new Map(
+      [...(waiting?.contacts ?? []), ...(answered?.contacts ?? [])].map((c) => [`${c.campaignId}:${c.personId}`, c]),
+    ).values(),
+  ].sort((a, b) => (b.latestReplyAt ?? "").localeCompare(a.latestReplyAt ?? ""));
+  const base = campaignId ? `/app/inbox?campaign=${campaignId}` : "/app/inbox";
 
   return (
     <>
       <AutoRefresh seconds={60} />
-      <PageTitle>Inbox</PageTitle>
-      {context.state === "ready" && (
-        <CampaignPicker
-          campaigns={context.campaigns}
-          selected={campaignId ?? null}
-          basePath="/app/inbox"
-          allLabel="All campaigns"
-        />
-      )}
-      <nav aria-label="Inbox tabs" className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-        {TABS.map((t) => (
-          <Link
-            key={t.key}
-            href={href({ tab: t.key })}
-            aria-current={t.key === tab ? "page" : undefined}
-            className={`rounded-full border px-3 py-1 ${t.key === tab ? "bg-primary text-primary-foreground" : "bg-card"}`}
-          >
-            {t.label}
-            {t.key === tab && result && <span className="ml-1 font-mono">{result.total}</span>}
-          </Link>
-        ))}
-        <Link href="/app/hot-leads" className={`ml-auto ${LINK}`}>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <PageTitle>Replies</PageTitle>
+          <p className="-mt-4 text-sm text-muted-foreground">
+            Every lead who wrote back, by where they are in the deal. Click a card to read the thread.
+          </p>
+        </div>
+        <Link href="/app/hot-leads" className={`text-sm ${LINK}`}>
           Hot leads
         </Link>
-      </nav>
-      <div className="rounded-[12px] border bg-card p-6">
-        {result ? (
-          <ContactList contacts={result.contacts} />
-        ) : (
-          <FormAlert message="We couldn't load your inbox. Please refresh in a moment." />
-        )}
       </div>
-      {result && <Pager offset={offset} limit={LIMIT} hasMore={result.hasMore} href={(o) => href({ offset: o })} />}
+      <div className="mt-5">
+        {ready && <CampaignPicker campaigns={ready.campaigns} selected={campaignId ?? null} basePath="/app/inbox" allLabel="All campaigns" />}
+      </div>
+      {waiting && answered ? (
+        <>
+          <ReplyBoard
+            contacts={contacts}
+            campaignNames={new Map(ready?.campaigns.map((c) => [c.id, c.name]))}
+            href={(value) => `${base}${campaignId ? "&" : "?"}open=${value}`}
+          />
+          {(waiting.hasMore || answered.hasMore) && (
+            <p className="mt-3 text-sm text-muted-foreground">Showing the newest replies only.</p>
+          )}
+        </>
+      ) : (
+        <FormAlert message="We couldn't load your replies. Please refresh in a moment." />
+      )}
+      {open && (
+        <ReplyDrawer title={thread?.lead.name ?? thread?.lead.email ?? "Conversation"} closeHref={base}>
+          {thread ? (
+            <ThreadView campaignId={open.campaignId} personId={open.personId} thread={thread} stacked />
+          ) : (
+            <FormAlert message="We couldn't load this conversation. Please refresh in a moment." />
+          )}
+        </ReplyDrawer>
+      )}
     </>
   );
 }

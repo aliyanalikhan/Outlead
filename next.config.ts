@@ -11,6 +11,11 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   headers: async () => [{ source: "/:path*", headers: securityHeaders }],
+  // The five setup pages became sections of one page; old links and bookmarks still land there.
+  redirects: async () =>
+    Object.entries({ company: "profile", targeting: "targeting", schedule: "schedule", "auto-replies": "replies", email: "emails" }).map(
+      ([page, section]) => ({ source: `/app/setup/${page}`, destination: `/app/setup#${section}`, permanent: false }),
+    ),
   turbopack: {
     rules: {
       "*.css": {

@@ -1,22 +1,12 @@
-type Data = { emailsSent: number; replies: number; replyRate: number; hotLeads: number };
-
-export function KpiStrip({ data }: { data: Data }) {
+export function KpiStrip({ items }: { items: [label: string, value: string][] }) {
   return (
-    <div>
-      <p className="mb-2 text-sm text-muted-foreground">Last 7 days</p>
-      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          ["Emails sent", data.emailsSent.toLocaleString("en-US")],
-          ["Replies", data.replies.toLocaleString("en-US")],
-          ["Reply rate", `${data.replyRate.toFixed(1)}%`],
-          ["Hot leads", data.hotLeads.toLocaleString("en-US")],
-        ].map(([label, value]) => (
-          <div key={label} className="rounded-[12px] border bg-card p-5">
-            <dt className="text-sm text-muted-foreground">{label}</dt>
-            <dd className="mt-1 font-mono text-2xl font-semibold">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </div>
+    <dl className="grid grid-cols-2 border-t border-b border-t-foreground sm:grid-cols-3 lg:grid-cols-5">
+      {items.map(([label, value]) => (
+        <div key={label} className="mr-5 border-r py-4 pr-5 last:border-r-0">
+          <dt className="text-[13px] text-muted-foreground">{label}</dt>
+          <dd className="mt-1.5 text-4xl font-medium tracking-[-0.045em] break-words">{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

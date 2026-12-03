@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronsUpDown, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { SERVER_FAILURE } from "@/components/auth/auth-helpers";
@@ -14,6 +15,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { authClient } from "@/lib/auth-client";
+
+// Pages that have no tab of their own.
+const MORE = [
+  ["Leads", "/app/leads"],
+  ["Sent", "/app/sent"],
+  ["Hot leads", "/app/hot-leads"],
+  ["Analytics", "/app/analytics"],
+  ["Suppression", "/app/suppression"],
+  ["Billing", "/app/billing"],
+  ["Settings", "/app/settings"],
+] as const;
 
 const initials = (name: string) =>
   name
@@ -40,20 +52,24 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex h-12 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left hover:bg-muted">
-        <Avatar className="size-8">
-          <AvatarFallback className="bg-secondary text-sm font-semibold text-foreground">
+      <DropdownMenuTrigger
+        aria-label={`Account menu for ${name}`}
+        className="flex size-11 shrink-0 items-center justify-center rounded-full"
+      >
+        <Avatar className="size-7">
+          <AvatarFallback className="bg-foreground text-[11px] font-semibold text-background">
             {initials(name)}
           </AvatarFallback>
         </Avatar>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm font-semibold">{name}</span>
-          <span className="truncate text-sm text-muted-foreground">{email}</span>
-        </span>
-        <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-(--radix-dropdown-menu-trigger-width)">
+      <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel className="text-sm font-normal break-all text-muted-foreground">{email}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {MORE.map(([label, href]) => (
+          <DropdownMenuItem key={href} asChild className="text-sm">
+            <Link href={href}>{label}</Link>
+          </DropdownMenuItem>
+        ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={logOut} className="text-sm">
           <LogOut aria-hidden />

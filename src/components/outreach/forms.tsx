@@ -36,6 +36,21 @@ export function BudgetForm({ current, emailsPerDollar }: { current: number; emai
   return (
     <form action={action} className="flex flex-col gap-3">
       <FormAlert message={state.error ?? ""} />
+      <input
+        type="range"
+        min={0}
+        max={Math.max(50, current)}
+        step={1}
+        value={typed ?? current}
+        onChange={(e) => {
+          const value = Number(e.target.value);
+          setTyped(value);
+          const field = e.currentTarget.form?.elements.namedItem("budget");
+          if (field instanceof HTMLInputElement) field.value = String(value);
+        }}
+        aria-label="Daily budget slider"
+        className="w-full cursor-pointer accent-foreground"
+      />
       <Field id="budget" label="Daily budget (USD, 0 stops sending)">
         {/* The key resets the field when the saved budget changes. */}
         <Input

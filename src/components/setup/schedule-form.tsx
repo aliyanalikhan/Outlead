@@ -35,10 +35,10 @@ export function ScheduleForm({
         />
         <Label htmlFor="useSystemSchedule">Use the default sending schedule</Label>
       </div>
-      <fieldset disabled={system} className="flex flex-col gap-2 disabled:opacity-50">
+      <fieldset disabled={system} className="flex flex-wrap gap-2 disabled:opacity-50">
         <legend className="mb-2 text-sm font-semibold">Send days</legend>
         {DAYS.map((d) => (
-          <div key={d.value} className="flex items-center gap-2">
+          <div key={d.value} className="flex items-center gap-2 rounded-full border px-3 py-1.5 has-[[data-state=checked]]:border-foreground">
             <Checkbox
               id={`day-${d.value}`}
               name="days"
@@ -53,7 +53,7 @@ export function ScheduleForm({
           </div>
         ))}
         {!system && picked.length === 0 && (
-          <p className="text-sm text-destructive">Pick at least one send day. To stop sending, pause the campaign.</p>
+          <p className="w-full text-sm text-destructive">Pick at least one send day. To stop sending, pause the campaign.</p>
         )}
       </fieldset>
       <p className="text-sm text-muted-foreground">

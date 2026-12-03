@@ -1,7 +1,16 @@
 import type { Page } from "@playwright/test";
 import { expect, signUpAndVerify, test, uniqueEmail } from "./helpers";
 
-const SECTIONS = ["Leads", "Campaigns", "Inbox", "Analytics", "Billing", "Settings"];
+const SECTIONS: [label: string, path: string][] = [
+  ["Leads", "/app/leads"],
+  ["Campaigns", "/app/campaigns"],
+  ["Replies", "/app/inbox"],
+  ["Setup", "/app/setup"],
+  ["Analytics", "/app/analytics"],
+  ["Billing", "/app/billing"],
+  ["Settings", "/app/settings"],
+];
+const TABS = ["/app", "/app/campaigns", "/app/inbox", "/app/setup"];
 const BANNER = "Add credits to unlock Outlead";
 // Billing and Analytics do not carry the locked-page banner.
 const NO_BANNER = ["Billing", "Analytics"];
@@ -12,10 +21,10 @@ async function shot(page: Page, name: string) {
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png` });
 }
 
-test("a new user lands on the Overview", async ({ page }) => {
+test("a new user lands on Home", async ({ page }) => {
   await signUpAndVerify(page);
   await page.waitForURL((url) => url.pathname === "/app");
-  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await expect(page.getByText(BANNER)).toHaveCount(1);
   await expect(page.locator('nav[aria-label="App"] a[aria-current="page"]')).toHaveAttribute("href", "/app");
   // No credit means no project, so nothing is read from the provider.
@@ -25,13 +34,11 @@ test("a new user lands on the Overview", async ({ page }) => {
 test("every section is reachable, with logout available", async ({ page }) => {
   test.setTimeout(90_000); // eleven page loads against a remote database
   const account = await signUpAndVerify(page, { name: "Shell Person" });
-  for (const label of SECTIONS) {
-    const path = `/app/${label.toLowerCase()}`;
+  for (const [label, path] of SECTIONS) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: label })).toBeVisible();
     await expect(page.getByText(BANNER)).toHaveCount(NO_BANNER.includes(label) ? 0 : 1);
-    await expect(page.locator('nav[aria-label="App"] a[aria-current="page"]')).toHaveAttribute("href", path);
-    await expect(page.getByLabel("Locked")).toHaveCount(10);
+    await expect(page.locator('nav[aria-label="App"] a[aria-current="page"]')).toHaveCount(TABS.includes(path) ? 1 : 0);
     await expect(userButton(page, account.name)).toBeVisible();
     await shot(page, `app-${label.toLowerCase()}`);
   }
@@ -42,28 +49,17 @@ test("every section is reachable, with logout available", async ({ page }) => {
   await expect(page.getByRole("slider", { name: "Top-up amount" })).toBeVisible();
 });
 
-test("the grouped nav and the credit top bar are in the shell", async ({ page }) => {
-  await signUpAndVerify(page);
+test("the tabs, account menu and credit are in the top bar", async ({ page }) => {
+  const account = await signUpAndVerify(page);
   await page.goto("/app/settings");
   const nav = page.locator('nav[aria-label="App"]');
-  const links: Record<string, string> = {
-    Overview: "/app",
-    Sent: "/app/sent",
-    "Company profile": "/app/setup/company",
-    Targeting: "/app/setup/targeting",
-    Schedule: "/app/setup/schedule",
-    "Auto-replies": "/app/setup/auto-replies",
-    "Email sequence": "/app/setup/email",
-  };
-  for (const [name, href] of Object.entries(links)) {
-    await expect(nav.getByRole("link", { name: new RegExp(`^${name}`) })).toHaveAttribute("href", href);
+  for (const [name, href] of Object.entries({ Home: "/app", Campaigns: "/app/campaigns", Replies: "/app/inbox", Setup: "/app/setup" })) {
+    await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
   }
-  // The phone bar and the desktop bar are both in the DOM; only one is visible.
-  await expect(page.getByText("Credit: $0.00").locator("visible=true")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Top up" }).locator("visible=true")).toHaveAttribute(
-    "href",
-    "/app/billing",
-  );
+  await expect(page.getByText("Credit: $0.00")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Top up" })).toHaveAttribute("href", "/app/billing");
+  await userButton(page, account.name).click();
+  await expect(page.getByRole("menuitem", { name: "Sent", exact: true })).toHaveAttribute("href", "/app/sent");
 });
 
 test("settings shows the sign-up values after a reload", async ({ page }) => {
@@ -95,27 +91,23 @@ for (const from of ["/app/settings", "/app/billing"]) {
   });
 }
 
-test("the phone layout uses a navigation sheet", async ({ page }) => {
+test("the phone layout fits and its tabs work", async ({ page }) => {
   await signUpAndVerify(page);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/app/leads");
   await shot(page, "app-phone");
-  await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("link", { name: "Settings" }).click();
-  await page.waitForURL((url) => url.pathname === "/app/settings");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.locator('nav[aria-label="App"]').getByRole("link", { name: "Setup" }).click();
+  await page.waitForURL((url) => url.pathname === "/app/setup");
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test("long names and emails are truncated in the sidebar", async ({ page }) => {
-  const email = uniqueEmail("a-very-long-address-for-the-sidebar-truncation");
+test("a long name and email stay inside the account menu", async ({ page }) => {
+  const email = uniqueEmail("a-very-long-address-for-the-menu-wrapping");
   const name = "Maximiliana Alexandrovna Featherstonehaugh-Worthington";
   await signUpAndVerify(page, { name, email });
-  const button = userButton(page, "Maximiliana");
-  expect(await button.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await button.click();
+  await userButton(page, "Maximiliana").click();
   await expect(page.getByRole("menu").getByText(email)).toBeVisible();
 });
