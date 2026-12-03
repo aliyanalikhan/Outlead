@@ -48,3 +48,6 @@ next-env.d.ts
 
 # vercel
 .vercel
+
+# test login written by scripts/create-test-user.mjs
+.test-login.txt
