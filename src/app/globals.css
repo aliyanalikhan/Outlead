@@ -114,12 +114,11 @@ section[id] {
   scroll-margin-top: 80px;
 }
 
-/* Signed-in app: the app design's grey page, black pill buttons and large titles. */
+/* Signed-in app (design v1): black primary buttons with small corners. */
 .app-theme {
-  --background: #f5f5f3;
   --primary: #0a0a0a;
   --ring: #0a0a0a;
 }
 .app-theme [data-slot="button"] {
-  border-radius: 999px;
+  border-radius: 7px;
 }

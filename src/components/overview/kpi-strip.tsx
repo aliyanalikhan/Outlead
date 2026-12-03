@@ -1,10 +1,10 @@
 export function KpiStrip({ items }: { items: [label: string, value: string][] }) {
   return (
-    <dl className="grid grid-cols-2 border-t border-b border-t-foreground sm:grid-cols-3 lg:grid-cols-5">
+    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border bg-border lg:grid-cols-4">
       {items.map(([label, value]) => (
-        <div key={label} className="mr-5 border-r py-4 pr-5 last:border-r-0">
-          <dt className="text-[13px] text-muted-foreground">{label}</dt>
-          <dd className="mt-1.5 text-4xl font-medium tracking-[-0.045em] break-words">{value}</dd>
+        <div key={label} className="bg-card px-[18px] py-4">
+          <dt className="text-[12.5px] text-muted-foreground">{label}</dt>
+          <dd className="mt-1.5 text-[30px] font-medium tracking-[-0.04em] break-words">{value}</dd>
         </div>
       ))}
     </dl>

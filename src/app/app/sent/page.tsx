@@ -3,12 +3,14 @@ import { LockedSection } from "@/components/app-shell/locked-section";
 import { PageTitle } from "@/components/app-shell/page-title";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { ProjectState } from "@/components/overview/project-state";
-import { SentTable } from "@/components/sent/sent-table";
+import { Conversations } from "@/components/inbox/conversations";
 import { CampaignPicker } from "@/components/setup/campaign-picker";
+import { orNull } from "@/components/setup/fallback";
 import { Pager } from "@/components/ui/pager";
 import { ensureAccount } from "@/db/ensure-account";
 import { Busy } from "@/server/billing/charge";
-import { listCampaignLeads } from "@/server/gateway";
+import { parseOpen } from "@/lib/open-thread";
+import { getThread, listCampaignLeads } from "@/server/gateway";
 import { GatewayError, NotFound } from "@/server/gateway/errors";
 import { requireUser } from "@/server/session";
 import { loadSetupContext } from "@/server/setup/context";
@@ -20,7 +22,7 @@ const LIMIT = 50;
 export default async function SentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ campaign?: string; offset?: string }>;
+  searchParams: Promise<{ campaign?: string; offset?: string; open?: string }>;
 }) {
   const sp = await searchParams;
   const user = await requireUser();
@@ -57,27 +59,42 @@ export default async function SentPage({
     }
   }
 
+  const open = parseOpen(sp.open);
+  // The gateway checks that the campaign belongs to this account.
+  const thread = open ? await orNull(getThread(accountId, open.campaignId, open.personId)) : null;
+  const href = (o: number) => `/app/sent?campaign=${selected ?? ""}&offset=${o}`;
+
   return (
-    <>
-      <PageTitle>Sent</PageTitle>
-      <CampaignPicker campaigns={campaigns} selected={selected} basePath="/app/sent" />
-      <div className="rounded-[12px] border bg-card p-6">
-        {!selected ? (
-          <p className="text-sm text-muted-foreground">No campaigns yet.</p>
-        ) : result ? (
-          <SentTable leads={result.leads} campaignId={selected} />
-        ) : (
-          <FormAlert neutral message={problem} />
-        )}
-      </div>
-      {selected && result && (
-        <Pager
-          offset={offset}
-          limit={LIMIT}
-          hasMore={result.hasMore}
-          href={(o) => `/app/sent?campaign=${selected}&offset=${o}`}
-        />
-      )}
-    </>
+    <Conversations
+      title="Sent"
+      count={result?.total}
+      filters={
+        <div className="[&_nav]:mb-0 [&_p]:mb-0">
+          <CampaignPicker campaigns={campaigns} selected={selected} basePath="/app/sent" />
+        </div>
+      }
+      items={(result?.leads ?? []).map((l) => ({
+        key: l.personId,
+        open: l.erased ? null : `${selected}:${l.personId}`,
+        name: l.erased ? "Removed at the contact's request" : (l.name ?? "Contact"),
+        snippet: l.erased
+          ? null
+          : [
+              l.replied ? "Replied" : l.bounced ? "Bounced" : l.unsubscribed ? "Unsubscribed" : "Waiting",
+              `${l.emailsSent} sent`,
+              l.lastReply ?? l.companyName,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+        at: l.lastReplyAt ?? l.lastSentAt,
+        marked: l.replied,
+      }))}
+      problem={problem || undefined}
+      empty={selected ? "No sent emails in this campaign yet." : "No campaigns yet."}
+      footer={selected && result && <Pager offset={offset} limit={LIMIT} hasMore={result.hasMore} href={href} />}
+      open={open}
+      thread={thread}
+      base={href(offset)}
+    />
   );
 }

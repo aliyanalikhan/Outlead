@@ -1,23 +1,28 @@
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const label = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const spent = (d: { day: string; micros: number }) => `${label(d.day)}: ${usd.format(d.micros / 1_000_000)}`;
 
 export function SpendChart({ days }: { days: { day: string; micros: number }[] }) {
   const max = Math.max(...days.map((d) => d.micros), 1);
+  const points = days.map((d, i) => `${(i * 700) / Math.max(days.length - 1, 1)},${176 - (d.micros / max) * 168}`).join(" ");
   return (
-    <section aria-labelledby="spend-title" className="rounded-xl border bg-card p-5">
-      <h2 id="spend-title" className="text-sm font-semibold">
+    <section aria-labelledby="spend-title" className="min-w-0 rounded-[10px] border bg-card px-[18px] py-4">
+      <h2 id="spend-title" className="font-semibold">
         Email spend, last 14 days
       </h2>
-      <ol className="mt-4 flex h-[170px] gap-1.5 border-b">
+      <svg viewBox="0 0 700 180" preserveAspectRatio="none" className="mt-3.5 block h-[180px] w-full border-b" aria-hidden>
+        {[8, 64, 120].map((y) => (
+          <line key={y} x1="0" x2="700" y1={y} y2={y} className="stroke-border" strokeDasharray="4 4" />
+        ))}
+        <polyline points={points} fill="none" className="stroke-foreground" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <ul className="sr-only">
         {days.map((d) => (
-          <li key={d.day} title={spent(d)} className="flex h-full flex-1 items-end">
-            <span aria-hidden className="w-full rounded-t-sm bg-foreground" style={{ height: `${(d.micros / max) * 100}%` }} />
-            <span className="sr-only">{spent(d)}</span>
+          <li key={d.day}>
+            {label(d.day)}: {usd.format(d.micros / 1_000_000)}
           </li>
         ))}
-      </ol>
+      </ul>
       <div className="mt-2 flex justify-between font-mono text-[11px] text-muted-foreground">
         {[days[0], days[Math.floor(days.length / 2)], days[days.length - 1]].map((d) => (
           <span key={d.day}>{label(d.day)}</span>

@@ -114,4 +114,4 @@ Resume file: None
 | Date | Task | Directory |
 |------|------|-----------|
 | 2026-12-03 | Landing page rebuilt in the template layout | quick/20261203-landing-template |
-| 2026-12-03 | Signed-in screens rebuilt to the app design (Home, Campaigns, Replies, Setup) | quick/20261203-app-template |
+| 2026-12-03 | Signed-in app switched to the v1 design | quick/20261203-app-v1-design |

@@ -38,7 +38,7 @@ export function ScheduleForm({
       <fieldset disabled={system} className="flex flex-wrap gap-2 disabled:opacity-50">
         <legend className="mb-2 text-sm font-semibold">Send days</legend>
         {DAYS.map((d) => (
-          <div key={d.value} className="flex items-center gap-2 rounded-full border px-3 py-1.5 has-[[data-state=checked]]:border-foreground">
+          <div key={d.value} className="flex items-center gap-2 rounded-md border px-3 py-2 has-[[data-state=checked]]:border-foreground">
             <Checkbox
               id={`day-${d.value}`}
               name="days"

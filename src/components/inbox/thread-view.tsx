@@ -10,17 +10,15 @@ const BLOCKED: Record<string, string> = {
   no_reply: "You can reply once this contact writes back.",
 };
 
-/** Messages, reply box and lead card. `stacked` puts everything in one column, for the drawer. */
+/** Messages and reply box, with the lead card beside them. */
 export function ThreadView({
   campaignId,
   personId,
   thread,
-  stacked = false,
 }: {
   campaignId: number;
   personId: string;
   thread: Awaited<ReturnType<typeof getThread>>;
-  stacked?: boolean;
 }) {
   const { lead } = thread;
   const details = [
@@ -32,7 +30,7 @@ export function ThreadView({
   ].filter(([, value]) => value);
 
   return (
-    <div className={cn("grid gap-6", !stacked && "lg:grid-cols-[2fr_1fr]")}>
+    <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_250px]">
       <div className="flex min-w-0 flex-col gap-4">
         {thread.messages.map((m) => (
           <article
@@ -70,7 +68,7 @@ export function ThreadView({
         </div>
       </div>
 
-      <aside className={cn("flex h-fit min-w-0 flex-col gap-4 rounded-xl border bg-card p-5", stacked && "order-first")}>
+      <aside className="flex h-fit min-w-0 flex-col gap-4 rounded-[10px] border bg-background p-[18px]">
         <h2 className="text-sm font-semibold">Lead</h2>
         <dl className="flex flex-col gap-2 text-sm">
           {details.map(([label, value]) => (

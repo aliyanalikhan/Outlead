@@ -1,0 +1,47 @@
+import type { Metadata } from "next";
+import { PageTitle } from "@/components/app-shell/page-title";
+import { FormAlert } from "@/components/auth/auth-ui";
+import { CampaignPicker } from "@/components/setup/campaign-picker";
+import { CompanyForm } from "@/components/setup/company-form";
+import { LOAD_FAILED, orNull, SetupFallback } from "@/components/setup/fallback";
+import { ensureAccount } from "@/db/ensure-account";
+import { getCampaign } from "@/server/gateway";
+import { requireUser } from "@/server/session";
+import { loadSetupContext } from "@/server/setup/context";
+import { splitInstructions } from "@/server/setup/instructions";
+import { getProfile } from "@/server/setup/profile";
+
+export const metadata: Metadata = { title: "Company profile" };
+// Saving runs a content check that can take a minute.
+export const maxDuration = 120;
+
+export default async function CompanyProfilePage({ searchParams }: { searchParams: Promise<{ campaign?: string }> }) {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  const context = await loadSetupContext(accountId, (await searchParams).campaign);
+  if (context.state !== "ready") {
+    return <SetupFallback context={context} slug="setup-company" title="Company profile" />;
+  }
+
+  const { campaigns, selected } = context;
+  const profile = await getProfile(accountId);
+  const campaign = selected ? await orNull(getCampaign(accountId, selected)) : null;
+
+  return (
+    <>
+      <PageTitle>Company profile</PageTitle>
+      <CampaignPicker campaigns={campaigns} selected={selected} basePath="/app/setup/company" />
+      <div className="flex max-w-[720px] flex-col gap-4">
+        {selected && !campaign && <FormAlert message={LOAD_FAILED} />}
+        <section aria-label="Company facts" className="rounded-[12px] border bg-card p-6">
+          <CompanyForm
+            key={selected}
+            campaignId={campaign ? selected : null}
+            profile={profile}
+            ownChars={campaign ? splitInstructions(campaign.brief.instructions).customInstructions.length : 0}
+          />
+        </section>
+      </div>
+    </>
+  );
+}

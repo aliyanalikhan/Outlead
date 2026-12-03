@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import Link from "next/link";
 import { LockedSection } from "@/components/app-shell/locked-section";
 import { PageTitle } from "@/components/app-shell/page-title";
-import { FormAlert } from "@/components/auth/auth-ui";
+import { FormAlert, LINK } from "@/components/auth/auth-ui";
+import { CampaignTable } from "@/components/overview/campaign-table";
 import { ProjectState } from "@/components/overview/project-state";
 import { ensureAccount } from "@/db/ensure-account";
+import { getCustomerAnalytics } from "@/server/analytics/service";
 import { Busy } from "@/server/billing/charge";
 import { listCampaigns } from "@/server/gateway";
 import { GatewayError } from "@/server/gateway/errors";
@@ -15,7 +17,8 @@ import { loadFeatureContext } from "@/server/setup/context";
 export const metadata: Metadata = { title: "Campaigns" };
 export const maxDuration = 60;
 
-export default async function CampaignsPage() {
+export default async function CampaignsPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
+  const { show } = await searchParams;
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
   await syncOnVisit(accountId);
@@ -34,15 +37,20 @@ export default async function CampaignsPage() {
     throw error;
   });
 
-  // The design always has one campaign open beside the list.
-  const first = campaigns?.find((c) => c.status !== "archived") ?? campaigns?.[0];
-  if (first) redirect(`/app/campaigns/${first.id}`);
+  const analytics = await getCustomerAnalytics(accountId, "all");
 
   return (
     <>
       <PageTitle>Campaigns</PageTitle>
+      <p className="-mt-4 mb-6 text-sm text-muted-foreground">
+        Your daily budget is on the{" "}
+        <Link href="/app" className={LINK}>
+          Overview
+        </Link>
+        .
+      </p>
       {campaigns ? (
-        <p className="text-sm text-muted-foreground">Suggested campaigns appear here after the analysis.</p>
+        <CampaignTable campaigns={campaigns} stats={analytics.campaigns} show={show} href={(s) => `/app/campaigns?show=${s}`} />
       ) : (
         <FormAlert message="We couldn't load your campaigns. Please refresh in a moment." />
       )}

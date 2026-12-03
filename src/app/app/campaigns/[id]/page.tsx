@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageTitle } from "@/components/app-shell/page-title";
-import { CampaignRail } from "@/components/campaigns/campaign-rail";
+import { StatusPill } from "@/components/overview/campaign-table";
 import { FormAlert, LINK } from "@/components/auth/auth-ui";
 import {
   CampaignLifecycleControls,
@@ -19,12 +19,11 @@ import { orNull } from "@/components/setup/fallback";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
 import { wallets } from "@/db/schema";
-import { formatWhen } from "@/lib/format";
-import { emailsPerDollar, reviewDeadline, stageIndex, statusLabel } from "@/lib/review";
+import { emailsPerDollar, reviewDeadline, stageIndex } from "@/lib/review";
 import { getCustomerAnalytics } from "@/server/analytics/service";
 import { Busy, priceOf } from "@/server/billing/charge";
 import { HOLD_DAYS } from "@/server/billing/rebalance";
-import { getCampaignReview, listCampaignLeads, listCampaigns } from "@/server/gateway";
+import { getCampaignReview, listCampaignLeads } from "@/server/gateway";
 import { GatewayError, NotFound } from "@/server/gateway/errors";
 import { dailyPriceMicros, projectFor } from "@/server/outreach/service";
 import { requireUser } from "@/server/session";
@@ -32,9 +31,9 @@ import { requireUser } from "@/server/session";
 export const metadata: Metadata = { title: "Campaign" };
 export const maxDuration = 60;
 
-const CARD = "rounded-xl border bg-card p-5";
+const CARD = "rounded-[10px] border bg-card px-[18px] py-4";
 const TABS = [
-  ["brief", "Brief"],
+  ["setup", "Setup"],
   ["leads", "Leads"],
   ["funnel", "Funnel"],
 ] as const;
@@ -56,7 +55,7 @@ export default async function CampaignDetailPage({
 }) {
   const { id } = await params;
   const requested = (await searchParams).tab;
-  const tab = TABS.find(([key]) => key === requested)?.[0] ?? "brief";
+  const tab = TABS.find(([key]) => key === requested)?.[0] ?? "setup";
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
 
@@ -95,8 +94,7 @@ export default async function CampaignDetailPage({
     ["Example clients", d.exampleClients.join(", ")],
   ].filter(([, value]) => value);
 
-  const [campaigns, analytics, leads] = await Promise.all([
-    orNull(listCampaigns(accountId)),
+  const [analytics, leads] = await Promise.all([
     getCustomerAnalytics(accountId, "all"),
     tab === "leads" ? orNull(listCampaignLeads(accountId, campaign.id, { limit: 50 })) : null,
   ]);
@@ -111,138 +109,79 @@ export default async function CampaignDetailPage({
   const largest = Math.max(...funnel.map(([, value]) => value), 1);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8">
-      <CampaignRail campaigns={campaigns ?? []} stats={analytics.campaigns} selected={campaign.id} />
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <p className="font-mono text-xs text-muted-foreground uppercase">Campaign · {statusLabel(status)}</p>
-            <h1 className="mt-2 text-[32px] leading-[1.05] font-medium tracking-[-0.045em] break-words md:text-[40px]">
-              {campaign.name}
-            </h1>
+    <div className="mx-auto flex max-w-[1240px] flex-col gap-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-[30px] font-medium tracking-[-0.04em] break-words md:text-[34px]">{campaign.name}</h1>
+            <StatusPill status={status} />
           </div>
-          <div className="flex flex-wrap items-start gap-2">
-            {status === "listening" && review.approvedAt && <ResumeButton campaignId={campaign.id} />}
-            <CampaignLifecycleControls campaignId={campaign.id} status={status} />
-          </div>
-        </div>
-
-        <div className="mt-7">
-          <StageTracker currentIndex={stageIndex(status)} />
-        </div>
-
-        <nav aria-label="Campaign sections" className="mt-7 flex gap-6 border-b">
-          {TABS.map(([key, label]) => (
-            <Link
-              key={key}
-              href={`/app/campaigns/${campaign.id}?tab=${key}`}
-              aria-current={key === tab ? "page" : undefined}
-              scroll={false}
-              className={`-mb-px border-b-[1.5px] py-2.5 text-sm font-medium ${key === tab ? "border-foreground" : "border-transparent text-muted-foreground"}`}
-            >
-              {label}
-              {key === "leads" && counts.collectedLeads > 0 && ` ${counts.collectedLeads.toLocaleString("en-US")}`}
+          <p className="mt-1.5">
+            <Link href="/app/campaigns" className={LINK}>
+              ← Back to campaigns
             </Link>
-          ))}
-        </nav>
+          </p>
+        </div>
+        <div className="flex flex-wrap items-start gap-2">
+          {status === "listening" && review.approvedAt && <ResumeButton campaignId={campaign.id} />}
+          <CampaignLifecycleControls campaignId={campaign.id} status={status} />
+        </div>
+      </div>
 
-        <div className="mt-5 flex flex-col gap-6">
-          {tab === "brief" && (
-            <>
-              <div className="grid items-start gap-6 xl:grid-cols-[3fr_2fr]">
-                <section aria-labelledby="targeting-title" className="min-w-0 rounded-xl border bg-card px-5 py-1">
-                  <h2 id="targeting-title" className="sr-only">
-                    Who this campaign targets
-                  </h2>
-                  {targeting.length === 0 && <p className="border-b py-4 text-sm text-muted-foreground">No targeting details yet.</p>}
-                  <dl>
-                    {targeting.map(([label, value]) => (
-                      <div key={label} className="grid gap-1 border-b py-3.5 text-sm sm:grid-cols-[140px_minmax(0,1fr)] sm:gap-4">
-                        <dt className="text-muted-foreground">{label}</dt>
-                        <dd className="leading-relaxed break-words">{value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <p className="py-3.5 text-sm">
-                    <Link href={`/app/setup?campaign=${campaign.id}#targeting`} className={LINK}>
-                      Edit targeting
-                    </Link>
-                  </p>
-                </section>
+      <StageTracker currentIndex={stageIndex(status)} />
 
-                <section aria-labelledby="state-title" className={`flex flex-col gap-3 ${CARD}`}>
-                  <h2 id="state-title" className="text-sm font-semibold">
-                    {state.label}
-                  </h2>
-                  {state.detail && <p className="text-sm text-muted-foreground">{state.detail}</p>}
-                  {status === "discovery" &&
-                    (searching ? (
-                      // The provider allows about one status read a minute.
-                      <AutoRefresh seconds={60} />
-                    ) : (
-                      <>
-                        <p className="text-sm text-muted-foreground">Nothing is sent during the lead search.</p>
-                        <FindLeadsButton campaignId={campaign.id} />
-                      </>
-                    ))}
-                  <p>
-                    <Link href={`/app/sent?campaign=${campaign.id}`} className={`text-sm ${LINK}`}>
-                      View sent emails
-                    </Link>
-                  </p>
-                </section>
-              </div>
+      <div className="grid items-start gap-5 xl:grid-cols-[2fr_1fr]">
+        <div className="min-w-0 rounded-[10px] border bg-card">
+          <nav aria-label="Campaign sections" className="flex gap-5 border-b px-[18px]">
+            {TABS.map(([key, label]) => (
+              <Link
+                key={key}
+                href={`/app/campaigns/${campaign.id}?tab=${key}`}
+                aria-current={key === tab ? "page" : undefined}
+                scroll={false}
+                className={`-mb-px border-b-[1.5px] py-3 font-medium ${key === tab ? "border-foreground" : "border-transparent text-muted-foreground"}`}
+              >
+                {label}
+                {key === "leads" && counts.collectedLeads > 0 && ` ${counts.collectedLeads.toLocaleString("en-US")}`}
+              </Link>
+            ))}
+          </nav>
 
-              {awaiting && (
-                <>
-                  <section aria-labelledby="leads-title" className={`flex flex-col gap-4 ${CARD}`}>
-                    <h2 id="leads-title" className="text-sm font-semibold">
-                      Review before sending
-                    </h2>
-                    <dl className="flex flex-wrap gap-8 text-sm">
-                      <div>
-                        <dt className="text-muted-foreground">Leads found</dt>
-                        <dd className="text-2xl font-medium">{counts.collectedLeads}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted-foreground">Ready to email</dt>
-                        <dd className="text-2xl font-medium">{counts.leadPool}</dd>
-                      </div>
-                    </dl>
-                    <h3 className="text-sm font-medium">Sample emails</h3>
-                    <SampleEmails emails={review.previews} />
-                    <p className="text-sm text-muted-foreground">
-                      Approval covers the whole campaign: approving leads one by one isn&apos;t available.
-                    </p>
-                  </section>
-                  <ReviewPanel
-                    campaignId={campaign.id}
-                    defaultBudget={budget ? Math.ceil(budget / 1_000_000) : null}
-                    availableDollars={Math.max(0, (wallet?.balanceMicros ?? 0) - (wallet?.heldMicros ?? 0)) / 1_000_000}
-                    reservedDollars={(project?.holdMicros ?? 0) / 1_000_000}
-                    holdDays={HOLD_DAYS}
-                    emailsPerDollar={emailsPerDollar(price.customerUnitPriceMicros)}
-                    deadline={reviewDeadline(review.firstSeenAt, review.autoManage)}
-                    gated={review.reviewGate}
-                  />
-                </>
-              )}
-            </>
+          {tab === "setup" && (
+            <section aria-labelledby="targeting-title" className="px-[18px] py-1">
+              <h2 id="targeting-title" className="sr-only">
+                Who this campaign targets
+              </h2>
+              {targeting.length === 0 && <p className="border-b py-4 text-muted-foreground">No targeting details yet.</p>}
+              <dl>
+                {targeting.map(([label, value]) => (
+                  <div key={label} className="grid gap-1 border-b py-4 sm:grid-cols-[170px_minmax(0,1fr)] sm:gap-5">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="leading-relaxed break-words">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="py-3.5">
+                <Link href={`/app/setup/targeting?campaign=${campaign.id}`} className={LINK}>
+                  Edit targeting →
+                </Link>
+              </p>
+            </section>
           )}
 
           {tab === "leads" && (
             <>
-              <section aria-label="Contacted leads" className="overflow-x-auto rounded-xl border bg-card">
+              <section aria-label="Contacted leads" className="overflow-x-auto">
                 {!leads ? (
-                  <p className="p-5 text-sm text-muted-foreground">We couldn&apos;t load the leads just now.</p>
+                  <p className="p-[18px] text-muted-foreground">We couldn&apos;t load the leads just now.</p>
                 ) : leads.leads.length === 0 ? (
-                  <p className="p-5 text-sm text-muted-foreground">No one has been emailed in this campaign yet.</p>
+                  <p className="p-[18px] text-muted-foreground">No one has been emailed in this campaign yet.</p>
                 ) : (
-                  <table className="w-full min-w-[640px] text-left text-sm">
+                  <table className="w-full min-w-[640px] text-left">
                     <thead>
-                      <tr className="border-b text-xs text-muted-foreground">
-                        {["Person", "Company", "Email", "Last sent", "Stage"].map((heading) => (
-                          <th key={heading} scope="col" className="px-5 py-2.5 font-normal">
+                      <tr className="border-b bg-background text-xs text-muted-foreground">
+                        {["Person", "Company", "Email", "Status"].map((heading) => (
+                          <th key={heading} scope="col" className="px-[18px] py-2 font-normal">
                             {heading}
                           </th>
                         ))}
@@ -251,18 +190,15 @@ export default async function CampaignDetailPage({
                     <tbody className="divide-y">
                       {leads.leads.map((l) => (
                         <tr key={l.personId}>
-                          <td className="px-5 py-3 font-medium">
+                          <td className="px-[18px] py-3 font-medium">
                             {l.erased ? "Removed at the contact's request" : (l.name ?? "Contact")}
                           </td>
-                          <td className="px-5 py-3 text-muted-foreground">
+                          <td className="px-[18px] py-3 text-muted-foreground">
                             {[l.jobTitle, l.companyName].filter(Boolean).join(" · ")}
                           </td>
-                          <td className="px-5 py-3 font-mono text-xs break-all text-muted-foreground">{l.email}</td>
-                          <td className="px-5 py-3 font-mono text-xs whitespace-nowrap">{formatWhen(l.lastSentAt)}</td>
-                          <td className="px-5 py-3">
-                            <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs whitespace-nowrap">
-                              {l.status ?? (l.replied ? "Replied" : l.bounced ? "Bounced" : "Sent")}
-                            </span>
+                          <td className="px-[18px] py-3 font-mono text-xs break-all text-muted-foreground">{l.email}</td>
+                          <td className="px-[18px] py-3 whitespace-nowrap">
+                            {l.status ?? (l.replied ? "Replied" : l.bounced ? "Bounced" : "Sent")}
                           </td>
                         </tr>
                       ))}
@@ -270,8 +206,8 @@ export default async function CampaignDetailPage({
                   </table>
                 )}
               </section>
-              <section aria-labelledby="import-title" className={CARD}>
-                <h2 id="import-title" className="mb-3 text-sm font-semibold">
+              <section aria-labelledby="import-title" className="border-t px-[18px] py-4">
+                <h2 id="import-title" className="mb-3 font-semibold">
                   Import leads
                 </h2>
                 <ImportLeadsForm campaignId={campaign.id} />
@@ -280,22 +216,77 @@ export default async function CampaignDetailPage({
           )}
 
           {tab === "funnel" && (
-            <dl className="grid grid-cols-2 overflow-hidden rounded-xl border bg-card sm:grid-cols-5">
+            <dl className="grid gap-4 p-[18px]">
               {funnel.map(([label, value]) => (
-                <div
-                  key={label}
-                  className="flex min-h-[220px] flex-col-reverse border-r p-5 last:border-r-0"
-                  // The tinted part shows this step's size against the largest one.
-                  style={{ background: `linear-gradient(to top, var(--sidebar-accent) ${(value / largest) * 100}%, transparent 0)` }}
-                >
-                  <dt className="mt-0.5 text-sm text-muted-foreground">{label}</dt>
-                  <dd className="text-3xl font-medium tracking-[-0.04em]">{value.toLocaleString("en-US")}</dd>
+                <div key={label} className="grid grid-cols-[110px_minmax(0,1fr)_70px] items-center gap-3.5">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd aria-hidden className="h-[22px] rounded bg-sidebar">
+                    <span className="block h-full min-w-[3px] rounded bg-foreground" style={{ width: `${(value / largest) * 100}%` }} />
+                  </dd>
+                  <dd className="text-right font-mono">{value.toLocaleString("en-US")}</dd>
                 </div>
               ))}
             </dl>
           )}
         </div>
+
+        <section aria-labelledby="state-title" className={`flex min-w-0 flex-col gap-3 ${CARD}`}>
+          <h2 id="state-title" className="font-semibold">
+            {state.label}
+          </h2>
+          {state.detail && <p className="text-muted-foreground">{state.detail}</p>}
+          {status === "discovery" &&
+            (searching ? (
+              // The provider allows about one status read a minute.
+              <AutoRefresh seconds={60} />
+            ) : (
+              <>
+                <p className="text-muted-foreground">Nothing is sent during the lead search.</p>
+                <FindLeadsButton campaignId={campaign.id} />
+              </>
+            ))}
+          <p>
+            <Link href={`/app/sent?campaign=${campaign.id}`} className={LINK}>
+              View sent emails
+            </Link>
+          </p>
+        </section>
       </div>
+
+      {awaiting && (
+        <>
+          <section aria-labelledby="leads-title" className={`flex flex-col gap-4 ${CARD}`}>
+            <h2 id="leads-title" className="font-semibold">
+              Review before sending
+            </h2>
+            <dl className="flex flex-wrap gap-8">
+              <div>
+                <dt className="text-muted-foreground">Leads found</dt>
+                <dd className="text-2xl font-medium">{counts.collectedLeads}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Ready to email</dt>
+                <dd className="text-2xl font-medium">{counts.leadPool}</dd>
+              </div>
+            </dl>
+            <h3 className="font-medium">Sample emails</h3>
+            <SampleEmails emails={review.previews} />
+            <p className="text-muted-foreground">
+              Approval covers the whole campaign: approving leads one by one isn&apos;t available.
+            </p>
+          </section>
+          <ReviewPanel
+            campaignId={campaign.id}
+            defaultBudget={budget ? Math.ceil(budget / 1_000_000) : null}
+            availableDollars={Math.max(0, (wallet?.balanceMicros ?? 0) - (wallet?.heldMicros ?? 0)) / 1_000_000}
+            reservedDollars={(project?.holdMicros ?? 0) / 1_000_000}
+            holdDays={HOLD_DAYS}
+            emailsPerDollar={emailsPerDollar(price.customerUnitPriceMicros)}
+            deadline={reviewDeadline(review.firstSeenAt, review.autoManage)}
+            gated={review.reviewGate}
+          />
+        </>
+      )}
     </div>
   );
 }
