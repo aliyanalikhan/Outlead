@@ -4,6 +4,7 @@ import { AppSidebar } from "@/components/app-shell/app-sidebar";
 import { MobileTopBar } from "@/components/app-shell/mobile-top-bar";
 import { TopBar } from "@/components/app-shell/top-bar";
 import { FormAlert } from "@/components/auth/auth-ui";
+import { SampleGate } from "@/components/sample/sample-gate";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
@@ -36,27 +37,35 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       ? (await listCampaigns(accountId).catch(() => [])).filter((c) => c.status !== "archived")
       : [];
   return (
-    <SidebarProvider className="app-theme" style={{ "--sidebar-width": "232px" } as CSSProperties}>
-      <AppSidebar
-        name={user.name}
-        email={user.email}
-        unlocked={unlocked}
-        domain={project?.domain ?? null}
-        creditLabel={creditLabel}
-        campaigns={campaigns}
-      />
-      <SidebarInset className="min-w-0">
-        <MobileTopBar creditLabel={creditLabel} />
-        <TopBar domain={project?.domain ?? null} campaigns={campaigns} />
-        <div className="w-full p-4 pb-16 text-[13.5px] md:p-7 md:pb-16">
-          {account?.status === "suspended" && (
-            <div className="mb-6">
-              <FormAlert message="Your account is suspended. You can view your data and billing history, but sending, replies, searches and top-ups are off. Contact support." />
-            </div>
-          )}
-          {children}
-        </div>
-      </SidebarInset>
-    </SidebarProvider>
+    <SampleGate
+      // An account with no credit and no project has nothing of its own to show yet.
+      enabled={!unlocked && account?.status === "active"}
+      name={user.name}
+      email={user.email}
+      creditLabel={creditLabel}
+    >
+      <SidebarProvider className="app-theme" style={{ "--sidebar-width": "232px" } as CSSProperties}>
+        <AppSidebar
+          name={user.name}
+          email={user.email}
+          unlocked={unlocked}
+          domain={project?.domain ?? null}
+          creditLabel={creditLabel}
+          campaigns={campaigns}
+        />
+        <SidebarInset className="min-w-0">
+          <MobileTopBar creditLabel={creditLabel} />
+          <TopBar domain={project?.domain ?? null} campaigns={campaigns} />
+          <div className="w-full p-4 pb-16 text-[13.5px] md:p-7 md:pb-16">
+            {account?.status === "suspended" && (
+              <div className="mb-6">
+                <FormAlert message="Your account is suspended. You can view your data and billing history, but sending, replies, searches and top-ups are off. Contact support." />
+              </div>
+            )}
+            {children}
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
+    </SampleGate>
   );
 }

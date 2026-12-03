@@ -122,3 +122,27 @@ section[id] {
 .app-theme [data-slot="button"] {
   border-radius: 7px;
 }
+
+/* The sample screens carry the design's own inline styles; these cover hover and phones. */
+.sample-root a {
+  color: inherit;
+}
+.sample-hover-bg:hover {
+  background: #ededeb !important;
+}
+.sample-hover-border:hover {
+  border-color: #0a0a0a !important;
+}
+@media (max-width: 767px) {
+  .sample-root {
+    grid-template-columns: minmax(0, 1fr) !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .sample-root > aside {
+    max-height: 45vh;
+  }
+  .sample-conversations {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}

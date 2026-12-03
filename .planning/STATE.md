@@ -115,3 +115,4 @@ Resume file: None
 |------|------|-----------|
 | 2026-12-03 | Landing page rebuilt in the template layout | quick/20261203-landing-template |
 | 2026-12-03 | Signed-in app switched to the v1 design | quick/20261203-app-v1-design |
+| 2026-12-03 | Full v1 design with sample data | quick/20261203-app-v1-sample |
