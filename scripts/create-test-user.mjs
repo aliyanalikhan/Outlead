@@ -67,7 +67,7 @@ try {
      values ($1, $2, 'credential', $3, $4, now())`,
     [randomUUID(), id, id, hash],
   );
-  writeFileSync(".test-login.txt", `email: ${email}\npassword: ${password}\n`, { flag: "w" });
+  writeFileSync(".test-login.txt", login);
   await client.query("commit");
   console.log("Test user created. The login is in .test-login.txt");
 } catch (error) {
