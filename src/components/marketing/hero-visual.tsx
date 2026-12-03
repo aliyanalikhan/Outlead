@@ -1,19 +1,14 @@
-// Deliberately generic: sample data, not real people, companies or results.
+// Deliberately generic: sample campaigns, and no figures that could read as results.
 const NAV = ["Overview", "Campaigns", "Inbox", "Sent"];
 const SETUP = ["Company profile", "Targeting", "Schedule", "Auto-replies"];
-const KPIS = [
-  ["Emails sent", "240"],
-  ["Replies", "12"],
-  ["Reply rate", "5.0%"],
-  ["Hot leads", "3"],
-];
+const KPIS = ["Emails sent", "Replies", "Reply rate", "Hot leads"];
 const ROWS = [
-  ["Founders at design studios", "Sending", "120", "2"],
-  ["Event planners", "Sending", "90", "1"],
-  ["Retail buyers", "Ready for review", "0", "0"],
-  ["Agency owners", "Paused", "30", "0"],
+  ["Founders at design studios", "Sending"],
+  ["Event planners", "Sending"],
+  ["Retail buyers", "Ready for review"],
+  ["Agency owners", "Paused"],
 ];
-const GRID = "grid grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_48px_40px] items-center gap-2 px-4";
+const GRID = "grid grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)] items-center gap-2 px-4";
 
 export function HeroVisual() {
   return (
@@ -44,10 +39,10 @@ export function HeroVisual() {
           <div className="min-w-0 p-4 sm:p-6">
             <p className="text-base font-semibold">Overview</p>
             <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-4">
-              {KPIS.map(([label, value]) => (
+              {KPIS.map((label) => (
                 <div key={label} className="bg-card px-4 py-3">
                   <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="font-mono text-2xl font-medium tracking-tight">{value}</dd>
+                  <dd className="mt-3 mb-2 h-3 w-12 rounded bg-muted" aria-hidden />
                 </div>
               ))}
             </dl>
@@ -55,15 +50,11 @@ export function HeroVisual() {
               <div className={`${GRID} border-b py-2 text-muted-foreground`}>
                 <span>Campaign</span>
                 <span>Status</span>
-                <span className="text-right">Sent</span>
-                <span className="text-right">Hot</span>
               </div>
-              {ROWS.map(([name, status, sent, hot]) => (
+              {ROWS.map(([name, status]) => (
                 <div key={name} className={`${GRID} border-b py-3 last:border-b-0`}>
                   <span className="truncate font-medium">{name}</span>
                   <span className="truncate text-muted-foreground">{status}</span>
-                  <span className="text-right font-mono">{sent}</span>
-                  <span className="text-right font-mono">{hot}</span>
                 </div>
               ))}
             </div>

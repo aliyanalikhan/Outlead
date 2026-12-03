@@ -96,13 +96,7 @@ export default function LandingPage() {
   return (
     <div className="mx-auto max-w-[1320px] min-[1320px]:border-x">
       <section className="px-4 pt-16 sm:px-8 md:pt-24">
-        <div className={`${EYEBROW} flex flex-wrap items-center justify-between gap-3 text-muted-foreground`}>
-          <p>AI outbound for B2B teams</p>
-          <p className="flex items-center gap-2">
-            <span className="size-1.5 rounded-full bg-primary" aria-hidden />
-            Nothing sends before you approve
-          </p>
-        </div>
+        <p className={`${EYEBROW} text-muted-foreground`}>AI outbound for B2B teams</p>
         <h1 className="mt-8 text-[44px] leading-[44px] font-medium tracking-[-0.05em] text-balance md:text-[clamp(72px,9vw,128px)] md:leading-[0.94]">
           Turn your website into booked meetings
         </h1>
