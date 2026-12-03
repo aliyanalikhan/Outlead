@@ -11,3 +11,4 @@ playwright-report
 .claude
 test
 .test-login.txt
+.test-user.sql

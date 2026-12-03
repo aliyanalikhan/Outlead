@@ -51,3 +51,4 @@ next-env.d.ts
 
 # test login written by scripts/create-test-user.mjs
 .test-login.txt
+.test-user.sql
