@@ -92,7 +92,12 @@ const STEP_CARDS = [
   ["Inbox", "Sample data", ["“Can you do Tuesday?”", "Flagged as a hot lead", "You reply and book the call"]],
 ] as const;
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  // Locally the design file is shown word for word; builds keep this page, which claims nothing unconfirmed.
+  if (process.env.NODE_ENV === "development") {
+    const { LandingExact } = await import("@/components/landing-exact/landing-exact");
+    return <LandingExact />;
+  }
   return (
     <div className="mx-auto max-w-[1320px] min-[1320px]:border-x">
       <section className="px-4 pt-16 sm:px-8 md:pt-24">

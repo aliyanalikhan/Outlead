@@ -161,3 +161,33 @@ section[id] {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 }
+
+/* The landing design file as drawn (local development only): its own header, footer and style sheet. */
+header:has(+ main > .landing-exact),
+main:has(> .landing-exact) + footer {
+  display: none;
+}
+.landing-exact {
+  line-height: normal;
+  -webkit-font-smoothing: antialiased;
+}
+.landing-exact :not(input, textarea, select, button) {
+  box-sizing: content-box;
+}
+.landing-exact a {
+  color: #0a0a0a;
+}
+.landing-exact a:hover {
+  color: #0b8a5a;
+}
+.landing-exact ::selection {
+  background: #0a0a0a;
+  color: #fff;
+}
+.landing-exact input[type="range"] {
+  accent-color: #0a0a0a;
+}
+.landing-exact .landing-hover:hover {
+  background: #333 !important;
+  color: #fff !important;
+}
