@@ -3,8 +3,8 @@ import { expect, signUpAndVerify, test, uniqueEmail } from "./helpers";
 
 const SECTIONS = ["Leads", "Campaigns", "Inbox", "Analytics", "Billing", "Settings"];
 const BANNER = "Add credits to unlock Outlead";
-// Billing, Inbox and Analytics are real pages (Phases 2-5) and do not carry the locked-page banner.
-const NO_BANNER = ["Billing", "Inbox", "Analytics"];
+// Billing and Analytics do not carry the locked-page banner.
+const NO_BANNER = ["Billing", "Analytics"];
 
 const userButton = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(name) });
 
@@ -12,12 +12,14 @@ async function shot(page: Page, name: string) {
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png` });
 }
 
-test("a new user lands on the locked Leads page", async ({ page }) => {
+test("a new user lands on the Overview", async ({ page }) => {
   await signUpAndVerify(page);
-  await page.waitForURL((url) => url.pathname === "/app/leads");
-  await expect(page.getByRole("heading", { level: 1, name: "Leads" })).toBeVisible();
-  await expect(page.getByText(BANNER)).toBeVisible();
-  await expect(page.getByText("Find your next customers")).toBeVisible();
+  await page.waitForURL((url) => url.pathname === "/app");
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await expect(page.getByText(BANNER)).toHaveCount(1);
+  await expect(page.locator('nav[aria-label="App"] a[aria-current="page"]')).toHaveAttribute("href", "/app");
+  // No credit means no project, so nothing is read from the provider.
+  await expect(page.getByText("Analysing")).toHaveCount(0);
 });
 
 test("every section is reachable, with logout available", async ({ page }) => {

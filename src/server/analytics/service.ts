@@ -38,17 +38,17 @@ export async function getCustomerAnalytics(accountId: string, window: AnalyticsW
       ),
     );
 
-  const metrics = await getCampaignAnalytics(accountId, window).catch(() => ({
-    emailsSent: 0,
-    replies: 0,
-    hotLeads: 0,
-    campaigns: [],
-  }));
+  let unavailable = false;
+  const metrics = await getCampaignAnalytics(accountId, window).catch(() => {
+    unavailable = true;
+    return { emailsSent: 0, replies: 0, hotLeads: 0, campaigns: [] };
+  });
 
   const replyRate = metrics.emailsSent > 0 ? (metrics.replies / metrics.emailsSent) * 100 : 0;
 
   return {
     window,
+    unavailable,
     emailsSent: metrics.emailsSent,
     replies: metrics.replies,
     replyRate,

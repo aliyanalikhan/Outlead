@@ -10,7 +10,7 @@ const LEADS = [
 export function HeroVisual() {
   return (
     <figure className="mx-auto w-full max-w-[960px]">
-      <div className="overflow-hidden rounded-[12px] border bg-card text-left shadow-sm">
+      <div className="overflow-hidden rounded-[12px] border bg-card text-left">
         <div className="flex gap-1 border-b p-3" aria-hidden>
           {[1, 2, 3].map((dot) => (
             <span key={dot} className="size-2 rounded-full bg-secondary" />
@@ -18,7 +18,7 @@ export function HeroVisual() {
         </div>
         <div className="flex flex-col gap-4 p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2 rounded-lg border px-4 py-2 text-base">
-            <span>yourcompany.com</span>
+            <span className="font-mono text-sm">yourcompany.com</span>
             <ArrowRight className="size-4 text-primary" aria-hidden />
           </div>
           <ul className="flex flex-col divide-y">

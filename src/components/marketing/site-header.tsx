@@ -15,7 +15,7 @@ export async function SiteHeader() {
     </Button>
   );
   return (
-    <header className="sticky top-0 z-40 h-16 border-b bg-background/90 shadow-sm backdrop-blur">
+    <header className="sticky top-0 z-40 h-16 border-b bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-full max-w-[1120px] items-center justify-between gap-2 px-4 sm:px-6">
         <Logo />
         <nav aria-label="Main" className="hidden gap-6 md:flex">

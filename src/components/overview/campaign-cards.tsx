@@ -1,40 +1,47 @@
 import Link from "next/link";
 import { LINK } from "@/components/auth/auth-ui";
+import { FindLeadsButton } from "@/components/outreach/campaign-controls";
 import { Badge } from "@/components/ui/badge";
+import { statusLabel } from "@/lib/review";
 
-export type OverviewCampaign = {
-  id: number;
-  name: string;
-  status: string | null;
-};
+type CampaignSummary = { id: number; name: string; status: string | null };
 
-const NEXT_STEP: Record<string, string> = {
-  discovery: "Finding leads — check back soon",
-  review: "Ready for review — approve to start",
-  outreach: "Sending — view leads & replies",
-  listening: "Paused — resume or edit",
-  archived: "Archived",
-};
-
-export function CampaignCards({ campaigns }: { campaigns: OverviewCampaign[] }) {
+export function CampaignCards({
+  campaigns,
+  counts = {},
+}: {
+  campaigns: CampaignSummary[];
+  /** Leads collected per campaign id, where known. */
+  counts?: Record<number, number>;
+}) {
   if (campaigns.length === 0) {
-    return <p className="text-sm text-muted-foreground">No campaigns yet.</p>;
+    return <p className="text-sm text-muted-foreground">Suggested campaigns appear here after the analysis.</p>;
   }
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <ul className="grid gap-4 sm:grid-cols-2">
       {campaigns.map((c) => (
-        <Link
-          key={c.id}
-          href={`/app/campaigns/${c.id}`}
-          className="flex flex-col gap-2 rounded-[12px] border bg-card p-5 transition-colors hover:bg-muted/40"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className={`font-medium ${LINK}`}>{c.name}</span>
-            <Badge variant="outline">{c.status ?? "unknown"}</Badge>
+        <li key={c.id} className="flex flex-col gap-3 rounded-[12px] border bg-card p-5">
+          <div className="flex items-start justify-between gap-2">
+            <Link href={`/app/campaigns/${c.id}`} className={`font-medium break-words ${LINK}`}>
+              {c.name}
+            </Link>
+            <Badge variant={c.status === "outreach" ? "default" : "secondary"}>{statusLabel(c.status)}</Badge>
           </div>
-          <p className="text-xs text-muted-foreground">{NEXT_STEP[c.status ?? ""] ?? "View campaign"}</p>
-        </Link>
+          {counts[c.id] !== undefined && (
+            <p className="text-sm text-muted-foreground">
+              <span className="font-mono">{counts[c.id].toLocaleString("en-US")}</span> leads found
+            </p>
+          )}
+          {c.status === "discovery" ? (
+            <FindLeadsButton campaignId={c.id} />
+          ) : (
+            <Link href={`/app/campaigns/${c.id}`} className={`text-sm ${LINK}`}>
+              {c.status === "review" ? "Review leads" : "Open"}
+              <span className="sr-only"> {c.name}</span>
+            </Link>
+          )}
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }

@@ -81,15 +81,6 @@ export default async function AnalyticsPage({
                     {c.emailsSent} sent · {c.replies} replies · {c.hotLeads} hot
                   </span>
                 </div>
-                {c.variants.length > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
-                    {c.variants.map((v) => (
-                      <span key={v.variant}>
-                        Variant {v.variant}: {v.emailsSent} sent, {v.replies} replies
-                      </span>
-                    ))}
-                  </div>
-                )}
               </li>
             ))}
           </ul>

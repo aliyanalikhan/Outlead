@@ -1,50 +1,70 @@
 import Link from "next/link";
 import { LINK } from "@/components/auth/auth-ui";
 import { Badge } from "@/components/ui/badge";
+import { formatWhen } from "@/lib/format";
 
 export type SentLeadRow = {
   personId: string;
   name: string | null;
-  email: string | null;
+  jobTitle: string | null;
   companyName: string | null;
   emailsSent: number;
+  firstSentAt: string | null;
   lastSentAt: string | null;
   replied: boolean;
-  status: string | null;
+  bounced: boolean;
+  unsubscribed: boolean;
+  lastReply: string | null;
+  erased: boolean;
 };
 
 export function SentTable({ leads, campaignId }: { leads: SentLeadRow[]; campaignId: number }) {
   if (leads.length === 0) {
-    return <p className="text-sm text-muted-foreground">No sent leads in this campaign yet.</p>;
+    return <p className="text-sm text-muted-foreground">No sent emails in this campaign yet.</p>;
   }
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+      <table className="w-full min-w-[640px] text-left text-sm">
         <thead className="text-muted-foreground">
           <tr>
-            <th className="py-2 pr-4 font-medium">Lead</th>
-            <th className="py-2 pr-4 font-medium">Company</th>
-            <th className="py-2 pr-4 font-medium">Sent</th>
-            <th className="py-2 pr-4 font-medium">Replied</th>
-            <th className="py-2 font-medium">Status</th>
+            {["Lead", "Emails sent", "First sent", "Last sent", "Status"].map((h) => (
+              <th key={h} className="py-2 pr-4 font-medium">
+                {h}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody className="divide-y border-t">
-          {leads.map((l) => (
-            <tr key={l.personId}>
-              <td className="py-3 pr-4 font-medium">
-                <Link href={`/app/inbox/${campaignId}/${l.personId}`} className={LINK}>
-                  {l.name ?? l.email ?? l.personId}
-                </Link>
-              </td>
-              <td className="py-3 pr-4 text-muted-foreground">{l.companyName ?? "—"}</td>
-              <td className="py-3 pr-4">{l.emailsSent}</td>
-              <td className="py-3 pr-4">{l.replied ? "Yes" : "No"}</td>
-              <td className="py-3">
-                <Badge variant="outline">{l.status ?? "sent"}</Badge>
-              </td>
-            </tr>
-          ))}
+          {leads.map((l) =>
+            l.erased ? (
+              <tr key={l.personId}>
+                <td colSpan={5} className="py-3 text-muted-foreground">
+                  Removed at the contact&apos;s request
+                </td>
+              </tr>
+            ) : (
+              <tr key={l.personId} className="align-top">
+                <td className="py-3 pr-4">
+                  <Link href={`/app/inbox/${campaignId}/${l.personId}`} className={`font-medium ${LINK}`}>
+                    {l.name ?? "Contact"}
+                  </Link>
+                  <p className="text-muted-foreground">{[l.jobTitle, l.companyName].filter(Boolean).join(" · ")}</p>
+                </td>
+                <td className="py-3 pr-4 font-mono">{l.emailsSent}</td>
+                <td className="py-3 pr-4 font-mono">{formatWhen(l.firstSentAt)}</td>
+                <td className="py-3 pr-4 font-mono">{formatWhen(l.lastSentAt)}</td>
+                <td className="py-3">
+                  <div className="flex flex-wrap gap-1">
+                    {l.replied && <Badge>Replied</Badge>}
+                    {l.bounced && <Badge variant="destructive">Bounced</Badge>}
+                    {l.unsubscribed && <Badge variant="outline">Unsubscribed</Badge>}
+                    {!l.replied && !l.bounced && !l.unsubscribed && <Badge variant="secondary">Waiting</Badge>}
+                  </div>
+                  {l.lastReply && <p className="mt-1 max-w-[240px] truncate text-muted-foreground">{l.lastReply}</p>}
+                </td>
+              </tr>
+            ),
+          )}
         </tbody>
       </table>
     </div>

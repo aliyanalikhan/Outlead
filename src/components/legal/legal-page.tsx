@@ -16,7 +16,7 @@ export type LegalSection = { id: string; heading: string; body: ReactNode };
 export function LegalPage({ title, sections }: { title: string; sections: LegalSection[] }) {
   return (
     <article className="mx-auto w-full max-w-[720px] px-4 pt-16 pb-24 [overflow-wrap:anywhere] sm:px-6 [&_a]:text-primary [&_a]:underline-offset-4 [&_a:hover]:underline">
-      <h1 className="text-2xl leading-[30px] font-semibold">{title}</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         Last updated {POLICY_LAST_UPDATED} · Version {POLICY_VERSION}
       </p>

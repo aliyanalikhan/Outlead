@@ -108,20 +108,35 @@ beforeEach(async () => {
       });
     }
     if (path.startsWith("/autogtm/campaigns/101/leads")) {
-      return Response.json({ leads: [{ person_id: "p1", name: "Pat", email: "p@a.com", emails_sent: 1 }] });
+      return Response.json({
+        total: 2,
+        has_more: false,
+        leads: [
+          { person_id: "p1", name: "Pat", email: "p@a.com", emails_sent: 1, status: "Call booked", replied: true, last_reply: "x".repeat(500) },
+          { person_id: "p2", erased: true },
+        ],
+      });
     }
     if (path.startsWith("/autogtm/projects/7/inbox")) {
-      return Response.json({ items: [{ person_id: "p1", campaign_id: 101, name: "Pat", sent_count: 1, reply_count: 1 }] });
+      return Response.json({
+        total: 1,
+        has_more: true,
+        contacts: [{ person_id: "p1", campaign_id: 101, name: "Pat", sent_count: 1, reply_count: 1, needs_reply: true, lead_status: "Hot" }],
+      });
     }
     if (path === "/autogtm/campaigns/101/inbox/p1") {
       return Response.json({
         can_reply: true,
-        lead: { name: "Pat" },
+        lead: { name: "Pat", note: "Call Tuesday" },
         messages: [
           {
             id: "m1",
-            type: "inbound",
-            attachments: [{ id: "att1", filename: "doc.pdf", content_type: "application/pdf", size_bytes: 123 }],
+            type: "reply",
+            ts: "2030-01-05T14:30:00Z",
+            attachments: [
+              { id: "att1", filename: "doc.pdf", content_type: "application/pdf", size_bytes: 123 },
+              { id: "att2", filename: "lost.pdf", stored: false },
+            ],
           },
         ],
       });
@@ -131,11 +146,20 @@ beforeEach(async () => {
     }
     if (path.startsWith("/autogtm/hot-leads")) {
       return Response.json({
-        hot_leads: [
+        leads: [
           { person_id: "p1", campaign_id: 101, name: "Pat" },
           { person_id: "p2", campaign_id: 202, name: "Bob" },
         ],
       });
+    }
+    if (path === "/autogtm/campaigns/101/my-copy") {
+      return Response.json({
+        mode: "my_copy", source: "campaign", subject: "Hi", body: "Hello",
+        warnings: [{ code: "link", message: "Provider message", field: "body", token: "x.com" }],
+      });
+    }
+    if (path === "/autogtm/projects/7/autopilot") {
+      return Response.json({ autopilot_enabled: false, auto_reply_enabled: true, auto_reply_delay_minutes: 60, reply_cc_emails: ["a@a.com"] });
     }
     if (path === "/autogtm/suppress-list/people" && method === "GET") {
       return Response.json({
@@ -203,8 +227,17 @@ const cases: Record<keyof typeof gateway, () => Promise<unknown>> = {
   getMyCopy: () => gateway.getMyCopy(accountA, 202),
   updateMyCopy: () => gateway.updateMyCopy(accountA, 202, { subject: "Hi" }),
   setMyCopySource: () => gateway.setMyCopySource(accountA, 202, "campaign"),
-  getAutoReply: () => gateway.getAutoReply(accountA, 202),
-  updateAutoReply: () => gateway.updateAutoReply(accountA, 202, { autoReplyEnabled: true }),
+  // Project-level: there is no id to forge, so only the account's own project may be touched.
+  getAutoReply: async () => {
+    await gateway.getAutoReply(accountA);
+    expect(calls.map((c) => c.path)).toEqual(["/autogtm/projects/7/autopilot"]);
+    throw new NotFound();
+  },
+  updateAutoReply: async () => {
+    await gateway.updateAutoReply(accountA, { autoReplyEnabled: true });
+    expect(calls.map((c) => c.path)).toEqual(["/autogtm/projects/7/autopilot"]);
+    throw new NotFound();
+  },
 };
 
 describe("gateway cross-tenant isolation", () => {
@@ -392,5 +425,76 @@ describe("review gateway reads", () => {
     statuses[104] = { state: "awaiting_review", sending_now: false, message: "m", allowed_actions: ["start"] };
     await gateway.getCampaignReview(accountA, 104);
     expect(await review(104)).toHaveLength(1);
+  });
+});
+
+describe("inbox, sent and setup operations", () => {
+  it("maps the contacted leads, inbox contacts and thread to the real shapes", async () => {
+    const sent = await gateway.listCampaignLeads(accountA, 101, { limit: 20, offset: 40 });
+    expect(calls.some((c) => c.path === "/autogtm/campaigns/101/leads?limit=20&offset=40")).toBe(true);
+    expect(sent.leads[0]).toMatchObject({ status: "Call booked", replied: true });
+    expect(sent.leads[0].lastReply).toHaveLength(300);
+    expect(sent.leads[1].erased).toBe(true);
+
+    const inbox = await gateway.listInbox(accountA, 101, { tab: "replied" });
+    expect(calls.at(-1)?.path).toBe("/autogtm/projects/7/inbox?tab=replied&limit=50&offset=0&campaign_id=101");
+    expect(inbox).toMatchObject({ hasMore: true, contacts: [{ personId: "p1", needsReply: true, leadStatus: "Hot" }] });
+    await expect(gateway.listInbox(accountA, 101, { tab: "all" as "sent" })).rejects.toBeInstanceOf(GatewayError);
+
+    const thread = await gateway.getThread(accountA, 101, "p1");
+    expect(thread.lead.note).toBe("Call Tuesday");
+    expect(thread.messages[0]).toMatchObject({ type: "reply", at: "2030-01-05T14:30:00Z" });
+    expect(thread.messages[0].attachments.map((a) => a.id)).toEqual(["att1"]);
+  });
+
+  it("says plainly when sent history is not available", async () => {
+    provider.mockImplementationOnce(async () =>
+      Response.json({ campaigns: [{ id: 101, project_id: 7, name: "A1", status: "outreach" }] }),
+    );
+    provider.mockImplementationOnce(async () => Response.json({}, { status: 403 }));
+    await expect(gateway.listCampaignLeads(accountA, 101)).rejects.toThrow("Sent history isn't available");
+  });
+
+  it("writes status and note through their own paths, never a patch of the thread", async () => {
+    await gateway.updateLead(accountA, 101, "p1", { status: "Won", note: "Signed" });
+    expect(writes().map((c) => [c.method, c.path, c.body])).toEqual([
+      ["POST", "/autogtm/campaigns/101/inbox/p1/status", { status: "Won" }],
+      ["POST", "/autogtm/campaigns/101/inbox/p1/note", { note: "Signed" }],
+    ]);
+    calls.length = 0;
+    await expect(gateway.updateLead(accountA, 101, "p1", { status: "Maybe" })).rejects.toBeInstanceOf(GatewayError);
+    expect(writes()).toEqual([]);
+  });
+
+  it("never sends the auto-manage switch with the reply settings", async () => {
+    await gateway.updateAutoReply(accountA, { delayMinutes: 30, ccEmails: ["b@a.com"] });
+    expect(writes()).toEqual([
+      { method: "PATCH", path: "/autogtm/projects/7/autopilot", body: { auto_reply_delay_minutes: 30, reply_cc_emails: ["b@a.com"] } },
+    ]);
+    await expect(gateway.updateAutoReply(accountA, { delayMinutes: 7 })).rejects.toBeInstanceOf(GatewayError);
+    await expect(
+      gateway.updateAutoReply(accountA, { autopilot_enabled: true } as unknown as { delayMinutes: number }),
+    ).rejects.toBeInstanceOf(GatewayError);
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("returns my-copy warnings by code only", async () => {
+    const res = await gateway.getMyCopy(accountA, 101);
+    expect(res.warnings).toEqual([{ code: "link", field: "body", token: "x.com" }]);
+    expect(JSON.stringify(res)).not.toMatch(/Provider/);
+    await gateway.setMyCopySource(accountA, 101, "project");
+    expect(writes()).toEqual([{ method: "PUT", path: "/autogtm/campaigns/101/my-copy/source", body: { source: "project" } }]);
+  });
+
+  it("forgets an approval before a re-aiming change, not before a language change", async () => {
+    await pool.query(
+      "insert into campaign_reviews (project_id, explee_campaign_id, approved_at) values ($1, 101, now())",
+      [projectAId],
+    );
+    await gateway.updateCampaign(accountA, 101, { language: "de" });
+    expect((await review(101))[0].approved_at).not.toBeNull();
+    await gateway.updateCampaign(accountA, 101, { targetRole: "CTO" });
+    expect((await review(101))[0].approved_at).toBeNull();
+    expect(writes().at(-1)?.body).toEqual({ target_role: "CTO" });
   });
 });

@@ -9,7 +9,7 @@ import { hit } from "@/server/rate-limit";
 import { requireUser } from "@/server/session";
 import { OutreachError } from "./service";
 
-export type FormState = { error?: string; value?: string };
+export type FormState = { error?: string; value?: string; ok?: boolean; warnings?: string[] };
 
 /** Signs the caller in, rate limits, runs, and turns failures into safe messages. */
 export async function runAction(
@@ -24,7 +24,7 @@ export async function runAction(
   }
   try {
     await task(accountId);
-    return { value };
+    return { value, ok: true };
   } catch (error) {
     if (error instanceof OutreachError) return { value, error: error.message };
     if (error instanceof InsufficientCredits) {

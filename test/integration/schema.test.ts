@@ -118,7 +118,7 @@ describe("row level security", () => {
          join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relkind = 'r'`,
     );
-    expect(rows).toHaveLength(19);
+    expect(rows).toHaveLength(21);
     expect(rows.filter((r) => !r.relrowsecurity)).toEqual([]);
   });
 });

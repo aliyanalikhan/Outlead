@@ -1,64 +1,83 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { LockedSection } from "@/components/app-shell/locked-section";
 import { PageTitle } from "@/components/app-shell/page-title";
-import { FormAlert, LINK } from "@/components/auth/auth-ui";
+import { FormAlert } from "@/components/auth/auth-ui";
+import { ProjectState } from "@/components/overview/project-state";
 import { SentTable } from "@/components/sent/sent-table";
+import { CampaignPicker } from "@/components/setup/campaign-picker";
+import { Pager } from "@/components/ui/pager";
 import { ensureAccount } from "@/db/ensure-account";
-import { listCampaignLeads, listCampaigns } from "@/server/gateway";
+import { Busy } from "@/server/billing/charge";
+import { listCampaignLeads } from "@/server/gateway";
+import { GatewayError, NotFound } from "@/server/gateway/errors";
 import { requireUser } from "@/server/session";
+import { loadSetupContext } from "@/server/setup/context";
 
 export const metadata: Metadata = { title: "Sent" };
+
+const LIMIT = 50;
 
 export default async function SentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ campaignId?: string }>;
+  searchParams: Promise<{ campaign?: string; offset?: string }>;
 }) {
   const sp = await searchParams;
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+  const context = await loadSetupContext(accountId, sp.campaign);
+  if (context.state === "locked") return <LockedSection slug="sent" />;
+  if (context.state === "project") {
+    return (
+      <>
+        <PageTitle>Sent</PageTitle>
+        <ProjectState project={context.project} available={context.available} />
+      </>
+    );
+  }
+  if (context.state === "busy") {
+    return (
+      <>
+        <PageTitle>Sent</PageTitle>
+        <FormAlert message="We couldn't load your campaigns. Please refresh in a moment." />
+      </>
+    );
+  }
 
-  const campaigns = await listCampaigns(accountId).catch(() => []);
-  const selectedId = sp.campaignId ? Number(sp.campaignId) : campaigns[0]?.id;
-
-  let leads: Awaited<ReturnType<typeof listCampaignLeads>> = [];
-  let unavailable = false;
-  if (selectedId) {
+  const { campaigns, selected } = context;
+  const offset = /^\d{1,7}$/.test(sp.offset ?? "") ? Number(sp.offset) : 0;
+  let result;
+  let problem = "";
+  if (selected) {
     try {
-      leads = await listCampaignLeads(accountId, selectedId);
-    } catch {
-      unavailable = true;
+      result = await listCampaignLeads(accountId, selected, { limit: LIMIT, offset });
+    } catch (error) {
+      if (!(error instanceof Busy || error instanceof GatewayError || error instanceof NotFound)) throw error;
+      problem = error instanceof GatewayError ? error.message : "We're busy right now. Please refresh in a moment.";
     }
   }
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <PageTitle>Sent</PageTitle>
-        {campaigns.length > 0 && (
-          <nav className="flex flex-wrap gap-3 text-sm">
-            {campaigns.map((c) => (
-              <Link
-                key={c.id}
-                href={`/app/sent?campaignId=${c.id}`}
-                className={c.id === selectedId ? "font-semibold underline" : LINK}
-              >
-                {c.name}
-              </Link>
-            ))}
-          </nav>
-        )}
-      </div>
-
-      <div className="mt-6 rounded-[12px] border bg-card p-6">
-        {!selectedId ? (
+      <PageTitle>Sent</PageTitle>
+      <CampaignPicker campaigns={campaigns} selected={selected} basePath="/app/sent" />
+      <div className="rounded-[12px] border bg-card p-6">
+        {!selected ? (
           <p className="text-sm text-muted-foreground">No campaigns yet.</p>
-        ) : unavailable ? (
-          <FormAlert neutral message="Sent leads are not available for this campaign right now." />
+        ) : result ? (
+          <SentTable leads={result.leads} campaignId={selected} />
         ) : (
-          <SentTable leads={leads} campaignId={selectedId} />
+          <FormAlert neutral message={problem} />
         )}
       </div>
+      {selected && result && (
+        <Pager
+          offset={offset}
+          limit={LIMIT}
+          hasMore={result.hasMore}
+          href={(o) => `/app/sent?campaign=${selected}&offset=${o}`}
+        />
+      )}
     </>
   );
 }

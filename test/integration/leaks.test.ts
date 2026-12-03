@@ -6,7 +6,23 @@ import { pool } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
 import * as gateway from "@/server/gateway";
 import { lookUpEmail, searchLeads } from "@/server/leads/actions";
-import { createProjectAction, setAutoManageAction, setBudgetAction } from "@/server/outreach/actions";
+import {
+  approveCampaignAction,
+  createProjectAction,
+  resumeCampaignAction,
+  setAutoManageAction,
+  setBudgetAction,
+  startSearchAction,
+} from "@/server/outreach/actions";
+import {
+  saveAutoReplyAction,
+  saveEmailSequenceAction,
+  saveMyCopyAction,
+  saveProfileAction,
+  saveScheduleAction,
+  saveTargetingAction,
+  setMyCopySourceAction,
+} from "@/server/setup/actions";
 import { pushForAccount, syncOutreach } from "@/server/outreach/service";
 import { truncateAll } from "../setup/db";
 
@@ -19,7 +35,8 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 
 const CANARY_KEY = "canary-secret-key-98765";
 const NEWLINE_KEY = "canary-secret\nkey-newline";
-vi.setConfig({ testTimeout: 300_000 });
+// Every mode walks every action against a remote database.
+vi.setConfig({ testTimeout: 900_000 });
 let accountId: string;
 
 function walk(dir: string): string[] {
@@ -98,6 +115,23 @@ describe("key and branding leak prevention", () => {
       check(await setBudgetAction({}, form({ budget: "10" })));
       await pool.query("delete from request_counters");
       check(await setAutoManageAction({}, form({ autoManage: "on" })));
+      const campaign = form({ campaignId: "101", budget: "10", days: "mon", source: "project", body: "Hi" });
+      for (const action of [
+        approveCampaignAction,
+        startSearchAction,
+        resumeCampaignAction,
+        saveProfileAction,
+        saveTargetingAction,
+        saveScheduleAction,
+        saveEmailSequenceAction,
+        saveMyCopyAction,
+        setMyCopySourceAction,
+        saveAutoReplyAction,
+      ]) {
+        await pool.query("delete from request_counters");
+        check(await action({}, campaign));
+      }
+
       await pool.query("delete from request_counters");
       check(await searchLeads({}, form({ jobTitle: "CEO", company: "SaaS" })));
       await pool.query("delete from request_counters");
@@ -106,6 +140,12 @@ describe("key and branding leak prevention", () => {
       for (const fn of [
         () => gateway.listCampaigns(accountId),
         () => gateway.listInbox(accountId),
+        () => gateway.listCampaignLeads(accountId, 101),
+        () => gateway.getCampaignReview(accountId, 101),
+        () => gateway.getCampaignStatus(accountId, 101),
+        () => gateway.getCampaign(accountId, 101),
+        () => gateway.getMyCopy(accountId, 101),
+        () => gateway.getAutoReply(accountId),
         () => gateway.listHotLeads(accountId),
         () => gateway.listSuppressionLists(accountId, "people"),
       ]) {

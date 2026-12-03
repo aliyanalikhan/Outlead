@@ -87,7 +87,7 @@ function Heading({ eyebrow, title }: { eyebrow: string; title: string }) {
   return (
     <div className="mb-12 text-center">
       <p className="mb-2 text-sm font-semibold text-primary">{eyebrow}</p>
-      <h2 className="text-2xl leading-[30px] font-semibold">{title}</h2>
+      <h2 className="text-3xl font-semibold tracking-tight">{title}</h2>
     </div>
   );
 }
@@ -100,7 +100,7 @@ export default function LandingPage() {
           <p className="mb-4 rounded-full bg-sidebar-accent px-3 py-1 text-sm font-semibold text-primary">
             AI outbound for B2B teams
           </p>
-          <h1 className="max-w-[768px] text-[40px] leading-[44px] font-semibold tracking-[-0.02em]">
+          <h1 className="max-w-[820px] text-[40px] leading-[44px] font-semibold tracking-[-0.02em] sm:text-[56px] sm:leading-[60px] sm:tracking-[-0.03em]">
             Turn your website into booked meetings
           </h1>
           <p className="mt-4 max-w-[560px] text-base text-muted-foreground">
@@ -127,7 +127,7 @@ export default function LandingPage() {
           <ol className="grid gap-6 md:grid-cols-3">
             {STEPS.map(([title, body], i) => (
               <li key={title} className="rounded-[12px] border bg-card p-6">
-                <span className="mb-4 flex size-8 items-center justify-center rounded-full bg-sidebar-accent text-sm font-semibold text-primary">
+                <span className="mb-4 flex size-8 items-center justify-center rounded-full bg-sidebar-accent font-mono text-sm font-semibold text-primary">
                   {i + 1}
                 </span>
                 <h3 className="mb-2 text-base font-semibold">{title}</h3>
@@ -186,7 +186,7 @@ export default function LandingPage() {
       <section id="faq" className={SECTION}>
         <div className={CONTAINER}>
           <Heading eyebrow="FAQ" title="Questions, answered" />
-          <Accordion type="single" collapsible className="mx-auto max-w-[768px]">
+          <Accordion type="single" collapsible className="mx-auto max-w-[768px] rounded-[12px] border bg-card px-6">
             {FAQ.map(([question, answer]) => (
               <AccordionItem key={question} value={question}>
                 <AccordionTrigger className="text-base font-semibold">{question}</AccordionTrigger>

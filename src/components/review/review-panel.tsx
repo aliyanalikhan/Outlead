@@ -1,76 +1,82 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
-import { Field, fieldProps, FormAlert, SubmitButton } from "@/components/auth/auth-ui";
+import { Field, fieldProps, FormAlert, LINK, SubmitButton } from "@/components/auth/auth-ui";
 import { Input } from "@/components/ui/input";
-import { estimateEmails, reviewDeadline } from "@/lib/review";
+import { estimateSentence } from "@/lib/review";
 import { approveCampaignAction } from "@/server/outreach/actions";
-import { SampleEmails, type SampleEmail } from "./sample-emails";
 
-const HOLD_DAYS = 3;
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 export function ReviewPanel({
   campaignId,
-  offer,
-  leadsFound,
-  previews,
-  firstSeenAt,
-  autoManage,
-  perDollar,
   defaultBudget,
+  availableDollars,
+  reservedDollars,
+  holdDays,
+  emailsPerDollar,
+  deadline,
+  gated,
 }: {
   campaignId: number;
-  offer: string | null;
-  leadsFound: number;
-  previews: SampleEmail[];
-  firstSeenAt: Date | null;
-  autoManage: boolean;
-  perDollar: number;
-  defaultBudget: number;
+  defaultBudget: number | null;
+  availableDollars: number;
+  /** Credit already reserved for this project's budget. */
+  reservedDollars: number;
+  holdDays: number;
+  emailsPerDollar: number;
+  deadline: string;
+  gated: boolean;
 }) {
   const [state, action, pending] = useActionState(approveCampaignAction, {});
-  const [dollars, setDollars] = useState(defaultBudget > 0 ? defaultBudget : 10);
-  const approxEmails = estimateEmails(dollars, perDollar);
-  const reserve = dollars * HOLD_DAYS;
+  const [budget, setBudget] = useState(defaultBudget ? String(defaultBudget) : "");
+  const dollars = Number(budget) || 0;
+  const reserve = dollars * holdDays;
+  // A convenience only: the server decides what the reservation is.
+  const short = reserve > availableDollars + reservedDollars;
 
   return (
-    <section className="flex flex-col gap-4 rounded-[12px] border bg-card p-6">
-      <h2 className="text-base font-semibold">Review before sending</h2>
-      {offer && (
-        <p className="text-sm text-muted-foreground">
-          <strong>Targeting:</strong> {offer}
-        </p>
-      )}
-      <p className="text-sm text-muted-foreground">
-        <strong>Leads found:</strong> {leadsFound}
-      </p>
-      <p className="text-sm text-muted-foreground">{reviewDeadline(firstSeenAt, autoManage)}</p>
-
-      <div>
-        <h3 className="mb-2 text-sm font-medium">Sample emails</h3>
-        <SampleEmails emails={previews} />
-      </div>
-
-      <form action={action} className="flex max-w-[360px] flex-col gap-3 border-t pt-4">
+    <section aria-labelledby="approve-title" className="flex flex-col gap-4 rounded-[12px] border bg-card p-6">
+      <h2 id="approve-title" className="text-base font-semibold">
+        Approve and start sending
+      </h2>
+      <p className="text-sm text-muted-foreground">{deadline}</p>
+      {gated && <p className="text-sm text-muted-foreground">Sending starts only when you approve.</p>}
+      <form action={action} className="flex max-w-[420px] flex-col gap-3">
         <input type="hidden" name="campaignId" value={campaignId} />
         <FormAlert message={state.error ?? ""} />
-        <Field id="approve-budget" label="Daily budget (USD)">
+        <Field id="budget" label="Daily budget (USD)">
           <Input
             {...fieldProps("budget")}
-            id="approve-budget"
             type="number"
+            inputMode="numeric"
             min={2}
             step={1}
-            value={dollars}
-            onChange={(e) => setDollars(Number(e.target.value) || 0)}
+            value={budget}
+            onChange={(e) => setBudget(e.target.value)}
             required
           />
         </Field>
-        <p className="text-xs text-muted-foreground">
-          About {approxEmails} emails a day (depends on available leads and your sending schedule). Reserves $
-          {reserve} from your credit.
+        <p className="text-sm text-muted-foreground">
+          This budget is shared by all your campaigns. {estimateSentence(dollars, emailsPerDollar)}
         </p>
-        <SubmitButton pending={pending} label="Approve and start sending" busy="Approving…" />
+        <p className="text-sm text-muted-foreground">
+          We reserve about {usd.format(reserve)} ({holdDays} days of budget). You have{" "}
+          {usd.format(availableDollars)} available
+          {reservedDollars > 0 ? ` and ${usd.format(reservedDollars)} already reserved` : ""}.
+        </p>
+        {short && (
+          <p className="text-sm text-destructive">
+            Not enough credit for this budget.{" "}
+            <Link href="/app/billing" className={LINK}>
+              Top up
+            </Link>
+          </p>
+        )}
+        <fieldset disabled={short}>
+          <SubmitButton pending={pending} label="Approve and start sending" busy="Approving…" />
+        </fieldset>
       </form>
     </section>
   );

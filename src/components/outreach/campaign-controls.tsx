@@ -1,85 +1,56 @@
 "use client";
 
 import { useActionState } from "react";
-import { Field, fieldProps, FormAlert, SubmitButton } from "@/components/auth/auth-ui";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
+import { Field, FormAlert, SubmitButton } from "@/components/auth/auth-ui";
 import {
   campaignActionForm,
+  type FormState,
   importLeadsAction,
-  updateCampaignAction,
+  resumeCampaignAction,
+  startSearchAction,
 } from "@/server/outreach/actions";
 
-export function CampaignLifecycleControls({ campaignId, status }: { campaignId: number; status: string | null }) {
-  const [state, action, pending] = useActionState(campaignActionForm, {});
+type Props = {
+  action: (prev: FormState, formData: FormData) => Promise<FormState>;
+  campaignId: number;
+  value?: string;
+  label: string;
+  busy: string;
+};
+
+function CampaignButton({ action, campaignId, value, label, busy }: Props) {
+  const [state, submit, pending] = useActionState(action, {});
   return (
-    <div className="flex flex-col gap-3">
+    <form action={submit} className="flex flex-col items-start gap-2">
+      <input type="hidden" name="campaignId" value={campaignId} />
+      {value && <input type="hidden" name="action" value={value} />}
       <FormAlert message={state.error ?? ""} />
-      <div className="flex flex-wrap gap-2">
-        {status !== "outreach" && status !== "archived" && (
-          <form action={action}>
-            <input type="hidden" name="campaignId" value={campaignId} />
-            <input type="hidden" name="action" value="start" />
-            <SubmitButton pending={pending} label="Start campaign" busy="Starting…" />
-          </form>
-        )}
-        {status === "outreach" && (
-          <form action={action}>
-            <input type="hidden" name="campaignId" value={campaignId} />
-            <input type="hidden" name="action" value="stop" />
-            <SubmitButton pending={pending} label="Pause campaign" busy="Pausing…" />
-          </form>
-        )}
-        {status !== "archived" ? (
-          <form action={action}>
-            <input type="hidden" name="campaignId" value={campaignId} />
-            <input type="hidden" name="action" value="archive" />
-            <SubmitButton pending={pending} label="Archive" busy="Archiving…" />
-          </form>
-        ) : (
-          <form action={action}>
-            <input type="hidden" name="campaignId" value={campaignId} />
-            <input type="hidden" name="action" value="unarchive" />
-            <SubmitButton pending={pending} label="Unarchive" busy="Restoring…" />
-          </form>
-        )}
+      <div>
+        <SubmitButton pending={pending} label={label} busy={busy} />
       </div>
-    </div>
+    </form>
   );
 }
 
-export function CampaignSettingsForm({ campaignId }: { campaignId: number }) {
-  const [state, action, pending] = useActionState(updateCampaignAction, {});
+export const FindLeadsButton = ({ campaignId }: { campaignId: number }) => (
+  <CampaignButton action={startSearchAction} campaignId={campaignId} label="Find leads" busy="Starting…" />
+);
+
+export const ResumeButton = ({ campaignId }: { campaignId: number }) => (
+  <CampaignButton action={resumeCampaignAction} campaignId={campaignId} label="Resume sending" busy="Resuming…" />
+);
+
+export function CampaignLifecycleControls({ campaignId, status }: { campaignId: number; status: string | null }) {
+  const props = { action: campaignActionForm, campaignId };
   return (
-    <form action={action} className="flex flex-col gap-4">
-      <input type="hidden" name="campaignId" value={campaignId} />
-      <FormAlert message={state.error ?? ""} />
-      <Field id="senderName" label="Sender name">
-        <Input {...fieldProps("senderName")} placeholder="Alex from Acme" maxLength={120} />
-      </Field>
-      <Field id="targeting" label="Targeting (re-targeting drops uncontacted leads)">
-        <Input {...fieldProps("targeting")} placeholder="VP of Sales at B2B SaaS in US" maxLength={500} />
-      </Field>
-      <Field id="emailBrief" label="Email brief">
-        <textarea
-          id="emailBrief"
-          name="emailBrief"
-          rows={3}
-          maxLength={2000}
-          placeholder="Short, plain-text outreach angle…"
-          className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-        />
-      </Field>
-      <div className="flex items-center gap-2">
-        <Checkbox id="autoReplyEnabled" name="autoReplyEnabled" />
-        <label htmlFor="autoReplyEnabled" className="text-sm font-medium">
-          Enable AI auto-reply
-        </label>
-      </div>
-      <div className="max-w-[240px]">
-        <SubmitButton pending={pending} label="Save settings" busy="Saving…" />
-      </div>
-    </form>
+    <div className="flex flex-wrap items-start gap-2">
+      {status === "outreach" && <CampaignButton {...props} value="stop" label="Pause campaign" busy="Pausing…" />}
+      {status === "archived" ? (
+        <CampaignButton {...props} value="unarchive" label="Unarchive" busy="Restoring…" />
+      ) : (
+        <CampaignButton {...props} value="archive" label="Archive" busy="Archiving…" />
+      )}
+    </div>
   );
 }
 

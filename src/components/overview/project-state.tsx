@@ -1,31 +1,45 @@
+import { SubscribeBanner } from "@/components/app-shell/subscribe-banner";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { AutoRefresh, ProjectForm } from "@/components/outreach/forms";
 
+const PREPARING = ["Reading your website", "Finding your market", "Drafting campaigns"];
+
+/** What a feature page shows while there is no ready project. Renders nothing once it is ready. */
 export function ProjectState({
-  status,
-  domain,
-  hasProviderId,
+  project,
+  available,
 }: {
-  status?: string;
-  domain?: string;
-  hasProviderId?: boolean;
+  project?: { status: string; domain: string; expleeProjectId: number | null };
+  available: number;
 }) {
-  if (!status || status === "failed") {
+  if (project?.status === "ready") return null;
+  if (!project || project.status === "failed") {
+    const notice = project && `We couldn't analyse ${project.domain}. Check the address and try again.`;
+    if (available > 0) return <ProjectForm notice={notice} />;
     return (
-      <ProjectForm
-        notice={domain ? `We couldn't analyse ${domain}. Check the address and try again.` : undefined}
-      />
-    );
-  }
-  if (status !== "ready") {
-    return hasProviderId ? (
       <>
-        <FormAlert neutral message="Analysing your company. This usually takes one or two minutes." />
-        <AutoRefresh seconds={20} />
+        <SubscribeBanner />
+        <p className="text-sm text-muted-foreground">
+          {notice ?? "Once you have credit, enter your company website and Outlead suggests campaigns for it."}
+        </p>
       </>
-    ) : (
-      <FormAlert message="We couldn't confirm that your project was created. Please contact support." />
     );
   }
-  return null;
+  if (!project.expleeProjectId) {
+    return <FormAlert message="We couldn't confirm that your project was created. Please contact support." />;
+  }
+  return (
+    <section aria-labelledby="analysis-title" className="max-w-[560px] rounded-[12px] border bg-card p-6">
+      <h2 id="analysis-title" className="text-base font-semibold break-words">
+        Analysing {project.domain}
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">This usually takes one or two minutes.</p>
+      <ul className="mt-4 list-disc pl-5 text-sm text-muted-foreground">
+        {PREPARING.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ul>
+      <AutoRefresh seconds={20} />
+    </section>
+  );
 }

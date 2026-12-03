@@ -1,166 +1,119 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { ensureAccount } from "@/db/ensure-account";
-import { REAIM_WARNING } from "@/lib/setup-options";
-import { AccountSuspended } from "@/server/billing/rebalance";
+import { REAIM_WARNING, splitLines } from "@/lib/setup-options";
 import {
   getCampaign,
-  listCampaigns,
   setMyCopySource,
   updateAutoReply,
   updateCampaign,
   updateMyCopy,
 } from "@/server/gateway";
-import { GatewayError, NotFound } from "@/server/gateway/errors";
-import { requireUser } from "@/server/session";
+import { type FormState, runAction } from "@/server/outreach/run";
+import { OutreachError } from "@/server/outreach/service";
 import { composeInstructions, splitInstructions } from "./instructions";
 import { getProfile, saveProfile } from "./profile";
-import { hasTargetingChanged } from "./targeting";
+import { changedTargeting, readTargeting } from "./targeting";
 
-export type SetupFormState = { error?: string; ok?: boolean };
+export type SetupFormState = FormState;
 
-function mapSetupError(error: unknown): SetupFormState {
-  if (error instanceof AccountSuspended) return { error: "Your account is suspended. Contact support." };
-  if (error instanceof GatewayError || error instanceof NotFound) return { error: error.message };
-  return { error: "Something went wrong. Please try again in a moment." };
-}
+const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").replace(/\r\n/g, "\n").trim();
+const campaignOf = (formData: FormData) => Number(formData.get("campaignId"));
 
-export async function saveProfileAction(_prev: SetupFormState, formData: FormData): Promise<SetupFormState> {
-  const user = await requireUser();
-  const accountId = await ensureAccount(user.id);
-  const data = {
-    about: String(formData.get("about") ?? "").trim(),
-    facts: String(formData.get("facts") ?? "").trim(),
-    avoid: String(formData.get("avoid") ?? "").trim(),
-    meetingLink: String(formData.get("meetingLink") ?? "").trim(),
-  };
-  try {
-    await saveProfile(accountId, data);
-    const campaigns = await listCampaigns(accountId).catch(() => []);
-    for (const c of campaigns) {
-      const detail = await getCampaign(accountId, c.id).catch(() => null);
-      if (!detail) continue;
-      const { customInstructions } = splitInstructions(detail.brief.instructions);
-      const composed = composeInstructions(data, customInstructions);
-      if (!composed.ok) {
-        return { error: `Instructions exceed the 3,000 character limit by ${composed.overBy} characters.` };
-      }
-      await updateCampaign(accountId, c.id, { emailBrief: composed.text }).catch(() => {});
-    }
-    revalidatePath("/app/campaigns");
-    return { ok: true };
-  } catch (error) {
-    return mapSetupError(error);
+function compose(profile: Parameters<typeof composeInstructions>[0], own: string) {
+  const composed = composeInstructions(profile, own);
+  if (!composed.ok) {
+    throw new OutreachError(
+      `Your instructions and company profile are ${composed.overBy} characters over the 3,000 limit.`,
+    );
   }
+  return composed.text;
 }
 
-export async function saveTargetingAction(_prev: SetupFormState, formData: FormData): Promise<SetupFormState> {
-  const user = await requireUser();
-  const accountId = await ensureAccount(user.id);
-  const campaignId = Number(formData.get("campaignId"));
-  const confirmed = formData.get("confirmReaim") === "on";
-  const nextOffer = String(formData.get("offer") ?? "").trim();
+const save = (page: string, task: (accountId: string) => Promise<void>) =>
+  runAction("", task, [`/app/setup/${page}`]);
 
-  try {
-    const current = await getCampaign(accountId, campaignId);
-    const changed = hasTargetingChanged(current.definition, { offer: nextOffer });
-    if (!changed) return { ok: true };
-    if (!confirmed) return { error: REAIM_WARNING };
-    await updateCampaign(accountId, campaignId, { targeting: nextOffer });
-    revalidatePath(`/app/campaigns/${campaignId}`);
-    return { ok: true };
-  } catch (error) {
-    return mapSetupError(error);
-  }
-}
-
-export async function saveScheduleAction(_prev: SetupFormState, formData: FormData): Promise<SetupFormState> {
-  const user = await requireUser();
-  const accountId = await ensureAccount(user.id);
-  const campaignId = Number(formData.get("campaignId"));
-  const sendDays = formData.getAll("days").map(String);
-  try {
-    await updateCampaign(accountId, campaignId, { sendDays });
-    revalidatePath(`/app/campaigns/${campaignId}`);
-    return { ok: true };
-  } catch (error) {
-    return mapSetupError(error);
-  }
-}
-
-export async function saveSequenceAction(_prev: SetupFormState, formData: FormData): Promise<SetupFormState> {
-  const user = await requireUser();
-  const accountId = await ensureAccount(user.id);
-  const campaignId = Number(formData.get("campaignId"));
-  const custom = String(formData.get("instructions") ?? "").trim();
-  try {
-    const profile = await getProfile(accountId);
-    const composed = composeInstructions(profile, custom);
-    if (!composed.ok) {
-      return { error: `Instructions exceed the 3,000 character limit by ${composed.overBy} characters.` };
-    }
-    await updateCampaign(accountId, campaignId, { emailBrief: composed.text });
-    revalidatePath(`/app/campaigns/${campaignId}`);
-    return { ok: true };
-  } catch (error) {
-    return mapSetupError(error);
-  }
-}
-
-export async function saveAutoReplyAction(_prev: SetupFormState, formData: FormData): Promise<SetupFormState> {
-  const user = await requireUser();
-  const accountId = await ensureAccount(user.id);
-  const campaignId = Number(formData.get("campaignId"));
-  const autoReplyEnabled = formData.get("autoReplyEnabled") === "on";
-  const autoReplyDelayMinutes = Number(formData.get("delayMinutes") ?? 0);
-  const replyCcEmails = String(formData.get("ccEmails") ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  try {
-    await updateAutoReply(accountId, campaignId, {
-      autoReplyEnabled,
-      autoReplyDelayMinutes,
-      replyCcEmails,
+export async function saveProfileAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const campaignId = campaignOf(formData);
+  return save("company", async (accountId) => {
+    const profile = await saveProfile(accountId, {
+      about: text(formData, "about"),
+      facts: text(formData, "facts"),
+      avoid: text(formData, "avoid"),
+      meetingLink: text(formData, "meetingLink"),
     });
-    revalidatePath(`/app/campaigns/${campaignId}`);
-    return { ok: true };
-  } catch (error) {
-    return mapSetupError(error);
-  }
+    if (!campaignId) return;
+    const { brief } = await getCampaign(accountId, campaignId);
+    const { customInstructions } = splitInstructions(brief.instructions);
+    await updateCampaign(accountId, campaignId, { instructions: compose(profile, customInstructions) });
+  });
 }
 
-export async function saveMyCopyAction(_prev: SetupFormState, formData: FormData): Promise<SetupFormState> {
-  const user = await requireUser();
-  const accountId = await ensureAccount(user.id);
-  const campaignId = Number(formData.get("campaignId"));
-  const mode = String(formData.get("mode") ?? "").trim();
-  const subject = String(formData.get("subject") ?? "").trim();
-  const body = String(formData.get("body") ?? "").trim();
-  try {
-    await updateMyCopy(accountId, campaignId, {
-      ...(mode && { mode }),
-      subject,
+export async function saveTargetingAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const campaignId = campaignOf(formData);
+  return save("targeting", async (accountId) => {
+    const campaign = await getCampaign(accountId, campaignId);
+    if (!campaign.targetingEditable) throw new OutreachError("This campaign's targeting can't be changed.");
+    const changed = changedTargeting(campaign.definition, readTargeting(formData));
+    if (Object.keys(changed).length === 0) throw new OutreachError("Nothing changed.");
+    // Checked here, not only in the page: re-aiming drops leads.
+    if (formData.get("confirmReaim") !== "on") throw new OutreachError(REAIM_WARNING);
+    await updateCampaign(accountId, campaignId, changed);
+  });
+}
+
+export async function saveScheduleAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return save("schedule", async (accountId) => {
+    if (formData.get("useSystemSchedule") === "on") {
+      await updateCampaign(accountId, campaignOf(formData), { useSystemSchedule: true });
+      return;
+    }
+    const days = [...new Set(formData.getAll("days").map(String))];
+    if (days.length === 0) throw new OutreachError("Pick at least one send day. To stop sending, pause the campaign.");
+    await updateCampaign(accountId, campaignOf(formData), {
+      sendDays: days as ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[],
+      useSystemSchedule: false,
+    });
+  });
+}
+
+export async function saveEmailSequenceAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return save("email", async (accountId) => {
+    const own = splitInstructions(text(formData, "instructions")).customInstructions;
+    await updateCampaign(accountId, campaignOf(formData), {
+      instructions: compose(await getProfile(accountId), own),
+      followupInstructions: text(formData, "followupInstructions"),
+      language: text(formData, "language") || "auto",
+    });
+  });
+}
+
+export async function saveMyCopyAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  let warnings: string[] = [];
+  const result = await save("email", async (accountId) => {
+    const mode = text(formData, "mode");
+    const body = text(formData, "body");
+    if (mode === "my_copy" && !body) throw new OutreachError("Write your email before switching to your own copy.");
+    const saved = await updateMyCopy(accountId, campaignOf(formData), {
+      mode,
+      subject: text(formData, "subject"),
       body,
     });
-    revalidatePath(`/app/campaigns/${campaignId}`);
-    return { ok: true };
-  } catch (error) {
-    return mapSetupError(error);
-  }
+    warnings = saved.warnings.map((w) => w.code ?? "");
+  });
+  return { ...result, warnings };
 }
 
-export async function setMyCopySourceAction(_prev: SetupFormState, formData: FormData): Promise<SetupFormState> {
-  const user = await requireUser();
-  const accountId = await ensureAccount(user.id);
-  const campaignId = Number(formData.get("campaignId"));
+export async function setMyCopySourceAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const source = formData.get("source") === "project" ? "project" : "campaign";
-  try {
-    await setMyCopySource(accountId, campaignId, source);
-    revalidatePath(`/app/campaigns/${campaignId}`);
-    return { ok: true };
-  } catch (error) {
-    return mapSetupError(error);
-  }
+  return save("email", (accountId) => setMyCopySource(accountId, campaignOf(formData), source));
+}
+
+export async function saveAutoReplyAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return save("auto-replies", (accountId) =>
+    updateAutoReply(accountId, {
+      autoReplyEnabled: formData.get("autoReplyEnabled") === "on",
+      delayMinutes: Number(formData.get("delayMinutes") ?? 0),
+      ccEmails: splitLines(text(formData, "ccEmails"), /[\n,]/),
+    }),
+  );
 }

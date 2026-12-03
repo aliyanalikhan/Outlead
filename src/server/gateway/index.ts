@@ -1,6 +1,18 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
+import {
+  AUTO_REPLY_DELAYS,
+  INSTRUCTIONS_LIMIT,
+  LANGUAGES,
+  LEAD_STATUSES,
+  LIST_ITEM_LIMIT,
+  MAX_CC,
+  MY_COPY_LIMITS,
+  NOTE_LIMIT,
+  TARGETING_LIST_LIMITS,
+  TARGETING_TEXT_LIMITS,
+} from "@/lib/setup-options";
 import { db } from "@/db";
 import { accounts, campaignReviews, expleeProjects } from "@/db/schema";
 import { explee, ProviderError } from "@/server/explee/client";
@@ -12,6 +24,16 @@ import { guardProvider } from "./limits";
 import { describeState } from "./state-copy";
 
 const code = (value: unknown) => (typeof value === "string" && /^[a-z_]{1,40}$/.test(value) ? value : null);
+/** A status the customer's team picked, such as "Call booked". Anything longer or odder is dropped. */
+const stageName = (value: unknown) =>
+  typeof value === "string" && /^[A-Za-z][A-Za-z _-]{0,39}$/.test(value) ? value : null;
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+
+const pageSchema = z.object({
+  limit: z.number().int().min(1).max(200).default(50),
+  offset: z.number().int().min(0).default(0),
+});
 
 async function upstream<T>(accountId: string, run: () => Promise<T>): Promise<T> {
   await guardProvider(accountId);
@@ -71,130 +93,196 @@ export async function listCampaigns(accountId: string) {
   }));
 }
 
-export async function getCampaign(accountId: string, campaignId: number) {
-  const { campaign } = await ownCampaign(accountId, campaignId);
-  const raw = await upstream(accountId, () =>
-    explee<{
-      id?: number;
-      offer?: string | null;
-      customer_problem?: string | null;
-      target_role?: string | null;
-      positive_criteria?: string[];
-      negative_criteria?: string[];
-      instructions?: string | null;
-      language?: string | null;
-      schedule?: {
-        days?: string[];
-        use_system_schedule?: boolean;
-        timezone?: string | null;
-        working_hours?: string | null;
-      };
-      targeting_editable?: boolean;
-    }>(`/autogtm/campaigns/${campaignId}`),
-  ).catch(() => null);
+type UpstreamDefinition = {
+  status_reason?: string | null;
+  target_url?: string | null;
+  offer?: string | null;
+  customer_problem?: string | null;
+  target_role?: string | null;
+  target_geography?: string | null;
+  target_company_size?: string | null;
+  positive_criteria?: string[];
+  negative_criteria?: string[];
+  example_clients?: string[];
+  keywords?: string | null;
+  instructions?: string | null;
+  followup_instructions?: string | null;
+  language?: string | null;
+  schedule?: { days?: string[]; use_system_schedule?: boolean; timezone?: string | null; working_hours?: string | null };
+  followups?: { max_touches?: number; delay_days?: number | null };
+  targeting_editable?: boolean;
+};
 
+type OwnedCampaign = Awaited<ReturnType<typeof ownCampaign>>["campaign"];
+
+/** Only for a campaign that already passed ownCampaign. */
+async function readDefinition(accountId: string, campaign: OwnedCampaign) {
+  const raw = await upstream(accountId, () => explee<UpstreamDefinition>(`/autogtm/campaigns/${campaign.id}`));
+  const text = (v: string | null | undefined) => v || null;
   return {
     id: campaign.id,
     name: campaign.name,
     status: code(campaign.status),
+    statusReason: code(raw.status_reason),
     dailyCapMicros: campaign.dailyCapMicros,
-    targetingEditable: Boolean(raw?.targeting_editable),
+    targetingEditable: raw.targeting_editable === true,
+    targetUrl: text(raw.target_url),
     definition: {
-      offer: raw?.offer ?? null,
-      customerProblem: raw?.customer_problem ?? null,
-      targetRole: raw?.target_role ?? null,
-      positiveCriteria: Array.isArray(raw?.positive_criteria) ? raw.positive_criteria : [],
-      negativeCriteria: Array.isArray(raw?.negative_criteria) ? raw.negative_criteria : [],
+      offer: text(raw.offer),
+      customerProblem: text(raw.customer_problem),
+      targetRole: text(raw.target_role),
+      targetGeography: text(raw.target_geography),
+      targetCompanySize: text(raw.target_company_size),
+      positiveCriteria: strings(raw.positive_criteria),
+      negativeCriteria: strings(raw.negative_criteria),
+      exampleClients: strings(raw.example_clients),
+      keywords: text(raw.keywords),
     },
     brief: {
-      instructions: raw?.instructions ?? null,
-      language: raw?.language ?? null,
+      instructions: text(raw.instructions),
+      followupInstructions: text(raw.followup_instructions),
+      language: text(raw.language),
     },
     schedule: {
-      days: Array.isArray(raw?.schedule?.days) ? raw.schedule.days : [],
-      useSystemSchedule: Boolean(raw?.schedule?.use_system_schedule),
-      timezone: raw?.schedule?.timezone ?? null,
-      workingHours: raw?.schedule?.working_hours ?? null,
+      days: strings(raw.schedule?.days),
+      useSystemSchedule: raw.schedule?.use_system_schedule === true,
+      timezone: text(raw.schedule?.timezone),
+      workingHours: text(raw.schedule?.working_hours),
     },
+    followups: { maxTouches: raw.followups?.max_touches ?? null, delayDays: raw.followups?.delay_days ?? null },
   };
 }
 
-export async function listCampaignLeads(accountId: string, campaignId: number) {
-  await ownCampaign(accountId, campaignId);
-  const res = await upstream(accountId, () =>
-    explee<{
-      leads?: {
-        person_id: string;
-        name: string | null;
-        email: string | null;
-        job_title: string | null;
-        company_name: string | null;
-        company_domain: string | null;
-        country: string | null;
-        emails_sent: number;
-        last_sent_at: string | null;
-        status: string | null;
-        replied: boolean;
-        last_reply_at: string | null;
-        erased: boolean;
-      }[];
-    }>(`/autogtm/campaigns/${campaignId}/leads?limit=50`),
-  );
-  return (res.leads ?? []).map((l) => ({
-    personId: l.person_id,
-    name: l.name,
-    email: l.email,
-    jobTitle: l.job_title,
-    companyName: l.company_name,
-    companyDomain: l.company_domain,
-    country: l.country,
-    emailsSent: l.emails_sent,
-    lastSentAt: l.last_sent_at,
-    status: code(l.status),
-    replied: Boolean(l.replied),
-    lastReplyAt: l.last_reply_at,
-    erased: Boolean(l.erased),
-  }));
+export async function getCampaign(accountId: string, campaignId: number) {
+  const { campaign } = await ownCampaign(accountId, campaignId);
+  return readDefinition(accountId, campaign);
 }
 
-export async function listInbox(accountId: string, campaignId?: number) {
+type UpstreamContacted = {
+  person_id: string;
+  name?: string | null;
+  email?: string | null;
+  job_title?: string | null;
+  company_name?: string | null;
+  company_domain?: string | null;
+  country?: string | null;
+  emails_sent?: number;
+  first_sent_at?: string | null;
+  last_sent_at?: string | null;
+  status?: string | null;
+  replied?: boolean;
+  bounced?: boolean;
+  unsubscribed?: boolean;
+  last_reply_at?: string | null;
+  last_reply?: string | null;
+  erased?: boolean;
+};
+
+export async function listCampaignLeads(
+  accountId: string,
+  campaignId: number,
+  opts: { limit?: number; offset?: number } = {},
+) {
+  const page = pageSchema.safeParse(opts);
+  if (!page.success) throw new GatewayError("Invalid page.");
+  await ownCampaign(accountId, campaignId);
+  const res = await upstream(accountId, async () => {
+    try {
+      return await explee<{ leads?: UpstreamContacted[]; total?: number; has_more?: boolean }>(
+        `/autogtm/campaigns/${campaignId}/leads?limit=${page.data.limit}&offset=${page.data.offset}`,
+      );
+    } catch (error) {
+      // Some provider plans don't include this read.
+      if (error instanceof ProviderError && error.status === 403) {
+        throw new GatewayError("Sent history isn't available right now.");
+      }
+      throw error;
+    }
+  });
+  return {
+    leads: (res.leads ?? []).map((l) => ({
+      personId: l.person_id,
+      name: l.name ?? null,
+      email: l.email ?? null,
+      jobTitle: l.job_title ?? null,
+      companyName: l.company_name ?? null,
+      companyDomain: l.company_domain ?? null,
+      country: l.country ?? null,
+      emailsSent: l.emails_sent ?? 0,
+      firstSentAt: l.first_sent_at ?? null,
+      lastSentAt: l.last_sent_at ?? null,
+      status: stageName(l.status),
+      replied: l.replied === true,
+      bounced: l.bounced === true,
+      unsubscribed: l.unsubscribed === true,
+      lastReplyAt: l.last_reply_at ?? null,
+      lastReply: l.last_reply?.slice(0, 300) ?? null,
+      erased: l.erased === true,
+    })),
+    total: res.total ?? 0,
+    hasMore: res.has_more === true,
+  };
+}
+
+type UpstreamContact = {
+  person_id?: string | null;
+  campaign_id?: number | null;
+  name?: string | null;
+  email?: string | null;
+  latest_subject?: string | null;
+  latest_intent?: string | null;
+  sent_count?: number;
+  reply_count?: number;
+  latest_sent_at?: string | null;
+  latest_reply_at?: string | null;
+  needs_reply?: boolean;
+  lead_status?: string | null;
+  erased?: boolean;
+};
+
+const inboxSchema = pageSchema.extend({ tab: z.enum(["need_reply", "replied", "sent"]).default("need_reply") });
+
+export async function listInbox(
+  accountId: string,
+  campaignId?: number,
+  opts: { tab?: "need_reply" | "replied" | "sent"; limit?: number; offset?: number } = {},
+) {
+  const parsed = inboxSchema.safeParse(opts);
+  if (!parsed.success) throw new GatewayError("Invalid page.");
+  const { tab, limit, offset } = parsed.data;
   const project =
     campaignId !== undefined ? (await ownCampaign(accountId, campaignId)).project : await ownProject(accountId);
   const q = campaignId !== undefined ? `&campaign_id=${campaignId}` : "";
   const res = await upstream(accountId, () =>
-    explee<{
-      items?: {
-        person_id: string;
-        campaign_id: number;
-        name: string | null;
-        email: string | null;
-        latest_subject: string | null;
-        sent_count: number;
-        reply_count: number;
-        latest_reply_at: string | null;
-        needs_reply: boolean;
-        lead_status: string | null;
-        erased: boolean;
-      }[];
-    }>(`/autogtm/projects/${Number(project.expleeProjectId)}/inbox?limit=50${q}`),
+    explee<{ contacts?: UpstreamContact[]; total?: number; has_more?: boolean }>(
+      `/autogtm/projects/${Number(project.expleeProjectId)}/inbox?tab=${tab}&limit=${limit}&offset=${offset}${q}`,
+    ),
   );
-  return (res.items ?? []).map((i) => ({
-    personId: i.person_id,
-    campaignId: i.campaign_id,
-    name: i.name,
-    email: i.email,
-    latestSubject: i.latest_subject,
-    sentCount: i.sent_count,
-    replyCount: i.reply_count,
-    latestReplyAt: i.latest_reply_at,
-    needsReply: Boolean(i.needs_reply),
-    leadStatus: code(i.lead_status),
-    erased: Boolean(i.erased),
-  }));
+  return {
+    contacts: (res.contacts ?? []).map((c) => ({
+      personId: c.person_id ?? null,
+      campaignId: c.campaign_id ?? null,
+      name: c.name ?? null,
+      email: c.email ?? null,
+      latestSubject: c.latest_subject ?? null,
+      latestIntent: code(c.latest_intent),
+      sentCount: c.sent_count ?? 0,
+      replyCount: c.reply_count ?? 0,
+      latestSentAt: c.latest_sent_at ?? null,
+      latestReplyAt: c.latest_reply_at ?? null,
+      needsReply: c.needs_reply === true,
+      leadStatus: stageName(c.lead_status),
+      erased: c.erased === true,
+    })),
+    total: res.total ?? 0,
+    hasMore: res.has_more === true,
+  };
 }
 
 type UpstreamThread = {
   can_reply?: boolean;
+  reply_blocked_reason?: string | null;
+  latest_intent?: string | null;
   erased?: boolean;
   lead?: {
     name?: string | null;
@@ -205,7 +293,7 @@ type UpstreamThread = {
     country?: string | null;
     phone?: string | null;
     note?: string | null;
-  };
+  } | null;
   messages?: {
     id: string;
     type?: string | null;
@@ -214,12 +302,13 @@ type UpstreamThread = {
     cc?: string[] | null;
     subject?: string | null;
     body_text?: string | null;
-    sent_at?: string | null;
+    ts?: string | null;
     attachments?: {
       id: string;
       filename?: string | null;
       content_type?: string | null;
       size_bytes?: number | null;
+      stored?: boolean;
     }[];
   }[];
 };
@@ -237,7 +326,9 @@ export async function getThread(accountId: string, campaignId: number, personId:
   const lead = res.lead ?? {};
   return {
     canReply: res.can_reply === true,
-    erased: Boolean(res.erased),
+    replyBlockedReason: code(res.reply_blocked_reason),
+    latestIntent: code(res.latest_intent),
+    erased: res.erased === true,
     lead: {
       name: lead.name ?? null,
       email: lead.email ?? null,
@@ -250,19 +341,22 @@ export async function getThread(accountId: string, campaignId: number, personId:
     },
     messages: (res.messages ?? []).map((m) => ({
       id: m.id,
-      type: code(m.type),
+      type: m.type === "sent" || m.type === "reply" ? m.type : null,
       fromEmail: m.from_email ?? null,
       toEmail: m.to_email ?? null,
       cc: m.cc ?? [],
       subject: m.subject ?? null,
       bodyText: m.body_text ?? null,
-      sentAt: m.sent_at ?? null,
-      attachments: (m.attachments ?? []).map((a) => ({
-        id: a.id,
-        filename: a.filename ?? null,
-        contentType: a.content_type ?? null,
-        sizeBytes: a.size_bytes ?? null,
-      })),
+      at: m.ts ?? null,
+      // A file the provider could not keep has nothing to download.
+      attachments: (m.attachments ?? [])
+        .filter((a) => a.stored !== false)
+        .map((a) => ({
+          id: a.id,
+          filename: a.filename ?? null,
+          contentType: a.content_type ?? null,
+          sizeBytes: a.size_bytes ?? null,
+        })),
     })),
   };
 }
@@ -286,8 +380,7 @@ const replyBodySchema = z.string().trim().min(1).max(10_000);
 export async function sendReply(accountId: string, campaignId: number, personId: string, body: string) {
   const parsed = replyBodySchema.safeParse(body);
   if (!parsed.success) throw new GatewayError("Write a message of up to 10,000 characters.");
-  const [acct] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
-  if (acct?.status !== "active") throw new AccountSuspended();
+  await requireActive(accountId);
   if (!(await hit(`reply:${accountId}`, 20, 60))) {
     throw new GatewayError("We're busy right now. Please try again in a moment.");
   }
@@ -318,7 +411,7 @@ export async function listHotLeads(accountId: string) {
   const ownIds = new Set(campaigns.map((c) => c.id));
   const res = await upstream(accountId, () =>
     explee<{
-      hot_leads?: {
+      leads?: {
         person_id: string;
         campaign_id: number;
         name: string | null;
@@ -333,7 +426,7 @@ export async function listHotLeads(accountId: string) {
       }[];
     }>(`/autogtm/hot-leads?project_id=${Number(project.expleeProjectId)}&limit=100`),
   );
-  return (res.hot_leads ?? [])
+  return (res.leads ?? [])
     .filter((h) => ownIds.has(h.campaign_id))
     .map((h) => ({
       personId: h.person_id,
@@ -416,8 +509,7 @@ export async function addToSuppressionList(
     kind === "people" ? peopleEntriesSchema.safeParse(entries) : companiesEntriesSchema.safeParse(entries);
   if (!parsed.success) throw new GatewayError("Invalid suppression entries.");
 
-  const [acct] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
-  if (acct?.status !== "active") throw new AccountSuspended();
+  await requireActive(accountId);
 
   const project = await ownProject(accountId);
   const ownId = Number(project.expleeProjectId);
@@ -438,52 +530,121 @@ export async function addToSuppressionList(
   );
 }
 
-export async function updateCampaign(
-  accountId: string,
-  campaignId: number,
-  patch: {
-    name?: string;
-    senderName?: string;
-    targeting?: string;
-    emailBrief?: string;
-    sendDays?: string[];
-    dailyLimitUsd?: number;
-    autoReplyEnabled?: boolean;
-  },
-) {
-  await ownCampaign(accountId, campaignId);
-  const [acct] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
-  if (acct?.status !== "active") throw new AccountSuspended();
-  await upstream(accountId, () =>
-    explee(
-      `/autogtm/campaigns/${campaignId}`,
-      {
-        ...(patch.name !== undefined && { name: patch.name }),
-        ...(patch.senderName !== undefined && { sender_name: patch.senderName }),
-        ...(patch.targeting !== undefined && { targeting: patch.targeting }),
-        ...(patch.emailBrief !== undefined && { email_brief: patch.emailBrief }),
-        ...(patch.sendDays !== undefined && { send_days: patch.sendDays }),
-        ...(patch.dailyLimitUsd !== undefined && { daily_limit_usd: patch.dailyLimitUsd }),
-        ...(patch.autoReplyEnabled !== undefined && { auto_reply_enabled: patch.autoReplyEnabled }),
-      },
-      "PATCH",
-    ),
-  );
+const textField = (max: number) => z.string().max(max).optional();
+const listField = (max: number) => z.array(z.string().min(1).max(LIST_ITEM_LIMIT)).max(max).optional();
+const campaignPatchSchema = z.strictObject({
+  name: z.string().min(1).max(255).optional(),
+  offer: textField(TARGETING_TEXT_LIMITS.offer),
+  customerProblem: textField(TARGETING_TEXT_LIMITS.customerProblem),
+  targetRole: textField(TARGETING_TEXT_LIMITS.targetRole),
+  targetGeography: textField(TARGETING_TEXT_LIMITS.targetGeography),
+  targetCompanySize: textField(TARGETING_TEXT_LIMITS.targetCompanySize),
+  positiveCriteria: listField(TARGETING_LIST_LIMITS.positiveCriteria),
+  negativeCriteria: listField(TARGETING_LIST_LIMITS.negativeCriteria),
+  exampleClients: listField(TARGETING_LIST_LIMITS.exampleClients),
+  instructions: textField(INSTRUCTIONS_LIMIT),
+  followupInstructions: textField(INSTRUCTIONS_LIMIT),
+  language: z.enum(LANGUAGES.map((l) => l.value)).optional(),
+  sendDays: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).min(1).max(7).optional(),
+  useSystemSchedule: z.boolean().optional(),
+});
+export type CampaignPatch = z.input<typeof campaignPatchSchema>;
+
+const PROVIDER_FIELD: Record<string, string> = {
+  name: "name",
+  offer: "offer",
+  customerProblem: "customer_problem",
+  targetRole: "target_role",
+  targetGeography: "target_geography",
+  targetCompanySize: "target_company_size",
+  positiveCriteria: "positive_criteria",
+  negativeCriteria: "negative_criteria",
+  exampleClients: "example_clients",
+  instructions: "instructions",
+  followupInstructions: "followup_instructions",
+  language: "language",
+};
+// A change to any of these makes the provider search again and ask for a new review.
+const REAIM_FIELDS = [
+  "name",
+  "offer",
+  "customerProblem",
+  "targetRole",
+  "targetGeography",
+  "targetCompanySize",
+  "positiveCriteria",
+  "negativeCriteria",
+  "exampleClients",
+] as const;
+const CONTENT_CHECK_MS = 90_000;
+
+const reviewRow = async (projectId: string, campaignId: number) =>
+  (
+    await db
+      .select()
+      .from(campaignReviews)
+      .where(and(eq(campaignReviews.projectId, projectId), eq(campaignReviews.expleeCampaignId, campaignId)))
+  )[0];
+
+/** Forgets an approval, so the campaign cannot be resumed until the customer approves its new leads. */
+const forgetApproval = (projectId: string, campaignId: number) =>
+  db
+    .update(campaignReviews)
+    .set({ approvedAt: null, firstSeenAt: new Date() })
+    .where(
+      and(
+        eq(campaignReviews.projectId, projectId),
+        eq(campaignReviews.expleeCampaignId, campaignId),
+        isNotNull(campaignReviews.approvedAt),
+      ),
+    );
+
+export async function updateCampaign(accountId: string, campaignId: number, patch: CampaignPatch) {
+  const { project } = await ownCampaign(accountId, campaignId);
+  const parsed = campaignPatchSchema.safeParse(patch);
+  if (!parsed.success) throw new GatewayError("Some of those values aren't valid. Check them and try again.");
+  await requireActive(accountId);
+  const { sendDays, useSystemSchedule, ...fields } = parsed.data;
+  const body: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) body[PROVIDER_FIELD[key]] = value;
+  }
+  if (sendDays !== undefined || useSystemSchedule !== undefined) {
+    body.schedule = {
+      ...(sendDays !== undefined && { days: sendDays }),
+      ...(useSystemSchedule !== undefined && { use_system_schedule: useSystemSchedule }),
+    };
+  }
+  if (Object.keys(body).length === 0) return;
+  // Before the write: an unclear answer must not leave an approval for leads nobody has seen.
+  if (REAIM_FIELDS.some((f) => fields[f] !== undefined)) await forgetApproval(project.id, campaignId);
+  const checked = fields.instructions !== undefined || fields.followupInstructions !== undefined;
+  await upstream(accountId, async () => {
+    try {
+      await explee(`/autogtm/campaigns/${campaignId}`, body, "PATCH", checked ? CONTENT_CHECK_MS : undefined);
+    } catch (error) {
+      if (error instanceof ProviderError && error.status === 422) {
+        throw new GatewayError(
+          checked
+            ? "We couldn't accept that text. Please reword it and try again."
+            : "Some of those values aren't valid. Check them and try again.",
+        );
+      }
+      if (error instanceof ProviderError && error.status === 409) {
+        throw new GatewayError("This campaign's targeting can't be changed right now.");
+      }
+      if (error instanceof ProviderError && error.status === 503) {
+        throw new GatewayError("This is taking longer than usual. Please try again in a moment.");
+      }
+      throw error;
+    }
+  });
 }
 
-export async function campaignAction(
-  accountId: string,
-  campaignId: number,
-  action: "start" | "stop" | "archive" | "unarchive",
-) {
-  const { project } = await ownCampaign(accountId, campaignId);
-  if (action === "start") {
-    const [acct] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
-    if (acct?.status !== "active") throw new AccountSuspended();
-    if (project.dailyBudgetUsd <= 0) {
-      throw new GatewayError("Set a daily budget above $0 before starting a campaign.");
-    }
-  }
+export async function campaignAction(accountId: string, campaignId: number, action: "stop" | "archive" | "unarchive") {
+  await ownCampaign(accountId, campaignId);
+  // Starting is not here: it goes through approveCampaign, startSearch or resumeCampaign.
+  if (!["stop", "archive", "unarchive"].includes(action)) throw new GatewayError("Invalid campaign action.");
   await upstream(accountId, () => explee(`/autogtm/campaigns/${campaignId}/${action}`, {}));
 }
 
@@ -502,10 +663,7 @@ export async function approveCampaign(accountId: string, campaignId: number, bud
   let action: "approve" | "start" | undefined;
   if (campaign.status === "review") action = "approve";
   else if (campaign.status === "listening") {
-    const [row] = await db
-      .select()
-      .from(campaignReviews)
-      .where(and(eq(campaignReviews.projectId, project.id), eq(campaignReviews.expleeCampaignId, campaignId)));
+    const row = await reviewRow(project.id, campaignId);
     if (row && !row.approvedAt) action = "start";
   }
   if (!action) throw new GatewayError("This campaign isn't waiting for your review.");
@@ -536,12 +694,12 @@ export async function approveCampaign(accountId: string, campaignId: number, bud
     .catch((error) => console.error("Approval record failed:", error instanceof Error ? error.message : error));
 }
 
-export async function previewCampaignEmail(accountId: string, campaignId: number) {
-  await ownCampaign(accountId, campaignId);
+const PREVIEW_ERRORS = ["my_copy_skipped", "generation_failed", "render_later", "no_leads_yet"];
+
+async function readPreview(accountId: string, campaignId: number) {
   const res = await upstream(accountId, () =>
     explee<{
       emails?: {
-        lead_id: string;
         lead_first_name?: string | null;
         lead_last_name?: string | null;
         lead_company?: string | null;
@@ -552,19 +710,20 @@ export async function previewCampaignEmail(accountId: string, campaignId: number
       }[];
     }>(`/autogtm/campaigns/${campaignId}/my-copy/preview`),
   );
-  const ALLOWED_PREVIEW_ERRORS = new Set(["render_later"]);
-  return {
-    emails: (res.emails ?? []).map((e) => ({
-      leadId: e.lead_id,
-      leadFirstName: e.lead_first_name ?? null,
-      leadLastName: e.lead_last_name ?? null,
-      leadCompany: e.lead_company ?? null,
-      subject: e.subject ?? null,
-      body: e.body ?? null,
-      senderName: e.sender_name ?? null,
-      error: e.error?.code && ALLOWED_PREVIEW_ERRORS.has(e.error.code) ? e.error.code : null,
-    })),
-  };
+  return (res.emails ?? []).map((e) => ({
+    leadFirstName: e.lead_first_name || null,
+    leadLastName: e.lead_last_name || null,
+    leadCompany: e.lead_company || null,
+    subject: e.subject || null,
+    body: e.body || null,
+    senderName: e.sender_name || null,
+    error: PREVIEW_ERRORS.includes(e.error?.code ?? "") ? (e.error?.code ?? null) : null,
+  }));
+}
+
+export async function previewCampaignEmail(accountId: string, campaignId: number) {
+  await ownCampaign(accountId, campaignId);
+  return { emails: await readPreview(accountId, campaignId) };
 }
 
 export async function importCampaignLeads(
@@ -573,13 +732,17 @@ export async function importCampaignLeads(
   leads: { email: string; first_name?: string; last_name?: string; company_name?: string }[],
 ) {
   await ownCampaign(accountId, campaignId);
-  const [acct] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
-  if (acct?.status !== "active") throw new AccountSuspended();
+  await requireActive(accountId);
   const res = await upstream(accountId, () =>
     explee<{ imported?: number; skipped?: number }>(`/autogtm/campaigns/${campaignId}/leads/import`, { leads }),
   );
   return { imported: res.imported ?? 0, skipped: res.skipped ?? 0 };
 }
+
+const leadPatchSchema = z.object({
+  status: z.enum(LEAD_STATUSES).optional(),
+  note: z.string().max(NOTE_LIMIT).optional(),
+});
 
 export async function updateLead(
   accountId: string,
@@ -588,269 +751,208 @@ export async function updateLead(
   patch: { status?: string; note?: string },
 ) {
   await ownThread(accountId, campaignId, personId);
-  await upstream(accountId, () =>
-    explee(
-      `/autogtm/campaigns/${campaignId}/inbox/${personId}`,
-      {
-        ...(patch.status !== undefined && { status: patch.status }),
-        ...(patch.note !== undefined && { note: patch.note }),
-      },
-      "PATCH",
-    ),
-  );
+  const parsed = leadPatchSchema.safeParse(patch);
+  if (!parsed.success) {
+    throw new GatewayError(`Pick a status from the list and keep the note under ${NOTE_LIMIT} characters.`);
+  }
+  await requireActive(accountId);
+  const { status, note } = parsed.data;
+  const path = `/autogtm/campaigns/${campaignId}/inbox/${personId}`;
+  if (status !== undefined) {
+    await upstream(accountId, async () => {
+      try {
+        await explee(`${path}/status`, { status });
+      } catch (error) {
+        if (error instanceof ProviderError && error.status === 409) {
+          throw new GatewayError("You can set a status after the lead has replied.");
+        }
+        throw error;
+      }
+    });
+  }
+  if (note !== undefined) await upstream(accountId, () => explee(`${path}/note`, { note }));
 }
 
 export type AnalyticsWindow = "today" | "7d" | "30d" | "all";
+
+type UpstreamAnalytics = {
+  total_emails_sent?: number;
+  total_replies?: number;
+  total_auto_replies?: number;
+  overall_reply_rate_pct?: number;
+  total_hot_leads?: number;
+  campaigns?: {
+    campaign_id: number;
+    name?: string | null;
+    status?: string | null;
+    status_reason?: string | null;
+    emails_sent?: number;
+    total_replies?: number;
+    hot_leads?: number;
+    leads_pool_used?: number;
+    leads_pool_total?: number;
+    collected_leads_total?: number;
+  }[];
+};
+
+const readAnalytics = (accountId: string, projectId: number, window: AnalyticsWindow) =>
+  upstream(accountId, () => explee<UpstreamAnalytics>(`/autogtm/projects/${projectId}/analytics?period=${window}`));
 
 export async function getCampaignAnalytics(accountId: string, window: AnalyticsWindow = "7d") {
   const project = await ownProject(accountId);
   const campaigns = await upstream(accountId, () => outreachListCampaigns(project, true));
   const ownIds = new Set(campaigns.map((c) => c.id));
-  const res = await upstream(accountId, () =>
-    explee<{
-      summary?: {
-        total_emails_sent?: number;
-      total_replies?: number;
-      total_hot_leads?: number;
-      total_auto_replies?: number;
-      emails_sent?: number;
-        replies?: number;
-        hot_leads?: number;
-        reply_rate_pct?: number;
-        auto_replies?: number;
-      };
-      totals?: {
-        total_emails_sent?: number;
-      total_replies?: number;
-      total_hot_leads?: number;
-      total_auto_replies?: number;
-      emails_sent?: number;
-        replies?: number;
-        hot_leads?: number;
-        reply_rate_pct?: number;
-        auto_replies?: number;
-      };
-      total_emails_sent?: number;
-      total_replies?: number;
-      total_hot_leads?: number;
-      total_auto_replies?: number;
-      emails_sent?: number;
-      replies?: number;
-      hot_leads?: number;
-      reply_rate_pct?: number;
-      auto_replies?: number;
-      campaigns?: {
-        campaign_id: number;
-        name?: string | null;
-        status?: string | null;
-        summary?: {
-        total_emails_sent?: number;
-      total_replies?: number;
-      total_hot_leads?: number;
-      total_auto_replies?: number;
-      emails_sent?: number;
-        replies?: number;
-        hot_leads?: number;
-        reply_rate_pct?: number;
-        auto_replies?: number;
-      };
-      totals?: {
-        total_emails_sent?: number;
-      total_replies?: number;
-      total_hot_leads?: number;
-      total_auto_replies?: number;
-      emails_sent?: number;
-        replies?: number;
-        hot_leads?: number;
-        reply_rate_pct?: number;
-        auto_replies?: number;
-      };
-      total_emails_sent?: number;
-      total_replies?: number;
-      total_hot_leads?: number;
-      total_auto_replies?: number;
-      emails_sent?: number;
-        replies?: number;
-        hot_leads?: number;
-        leads_pool_total?: number;
-        collected_leads_total?: number;
-        leads_pool_used?: number;
-        variants?: { variant: string; emails_sent?: number; replies?: number }[];
-      }[];
-    }>(`/autogtm/projects/${Number(project.expleeProjectId)}/analytics?period=${window}`),
-  );
-  const byCampaign = (res.campaigns ?? [])
-    .filter((c) => ownIds.has(c.campaign_id))
-    .map((c) => ({
-      campaignId: c.campaign_id,
-      name: c.name ?? "Untitled campaign",
-      status: code(c.status),
-      emailsSent: c.emails_sent ?? 0,
-      replies: c.replies ?? 0,
-      hotLeads: c.hot_leads ?? 0,
-      leadsPoolTotal: c.leads_pool_total ?? 0,
-      collectedLeadsTotal: c.collected_leads_total ?? 0,
-      leadsPoolUsed: c.leads_pool_used ?? 0,
-      variants: (c.variants ?? []).map((v) => ({
-        variant: v.variant,
-        emailsSent: v.emails_sent ?? 0,
-        replies: v.replies ?? 0,
-      })),
-    }));
-  const emailsSent =
-    res.total_emails_sent ??
-    res.summary?.emails_sent ??
-    res.totals?.emails_sent ??
-    res.emails_sent ??
-    byCampaign.reduce((s, c) => s + c.emailsSent, 0);
-  const replies =
-    res.total_replies ??
-    res.summary?.replies ??
-    res.totals?.replies ??
-    res.replies ??
-    byCampaign.reduce((s, c) => s + c.replies, 0);
+  const res = await readAnalytics(accountId, Number(project.expleeProjectId), window);
   return {
-    emailsSent,
-    replies,
-    hotLeads:
-      res.total_hot_leads ??
-      res.summary?.hot_leads ??
-      res.totals?.hot_leads ??
-      res.hot_leads ??
-      byCampaign.reduce((s, c) => s + c.hotLeads, 0),
-    replyRatePct:
-      res.summary?.reply_rate_pct ??
-      res.totals?.reply_rate_pct ??
-      res.reply_rate_pct ??
-      (emailsSent > 0 ? Math.round((replies / emailsSent) * 1000) / 10 : 0),
-    autoReplies:
-      res.total_auto_replies ?? res.summary?.auto_replies ?? res.totals?.auto_replies ?? res.auto_replies ?? 0,
-    campaigns: byCampaign,
+    emailsSent: res.total_emails_sent ?? 0,
+    replies: res.total_replies ?? 0,
+    hotLeads: res.total_hot_leads ?? 0,
+    replyRatePct: res.overall_reply_rate_pct ?? 0,
+    autoReplies: res.total_auto_replies ?? 0,
+    campaigns: (res.campaigns ?? [])
+      .filter((c) => ownIds.has(c.campaign_id))
+      .map((c) => ({
+        campaignId: c.campaign_id,
+        name: c.name ?? "Untitled campaign",
+        status: code(c.status),
+        statusReason: code(c.status_reason),
+        emailsSent: c.emails_sent ?? 0,
+        replies: c.total_replies ?? 0,
+        hotLeads: c.hot_leads ?? 0,
+        leadsPoolTotal: c.leads_pool_total ?? 0,
+        leadsPoolUsed: c.leads_pool_used ?? 0,
+        collectedLeadsTotal: c.collected_leads_total ?? 0,
+      })),
   };
 }
 
-const KNOWN_ACTIONS = new Set(["start", "stop", "archive", "unarchive", "approve"]);
-const STATE_LABELS: Record<string, string> = {
-  sending: "Sending",
-  awaiting_review: "Ready for review",
-  discovery: "Finding leads",
-  paused: "Paused",
-  zero_budget: "Paused (no budget)",
-};
+const ACTIONS = ["start", "stop", "approve", "archive", "unarchive"];
+
+/** Only for a campaign that already passed ownCampaign. The provider allows about one read a minute. */
+async function readStatus(accountId: string, campaignId: number) {
+  const res = await upstream(accountId, () =>
+    explee<{ state?: string; sending_now?: boolean; allowed_actions?: string[]; schedule_resumes_on?: string | null }>(
+      `/autogtm/campaigns/${campaignId}/status`,
+    ),
+  );
+  const state = code(res.state);
+  const resumes = res.schedule_resumes_on;
+  return {
+    state,
+    ...describeState(state),
+    sendingNow: res.sending_now === true,
+    allowedActions: strings(res.allowed_actions).filter((a) => ACTIONS.includes(a)),
+    scheduleResumesOn: resumes && /^\d{4}-\d{2}-\d{2}$/.test(resumes) ? resumes : null,
+  };
+}
 
 export async function getCampaignStatus(accountId: string, campaignId: number) {
   await ownCampaign(accountId, campaignId);
-  const res = await upstream(accountId, () =>
-    explee<{
-      state?: string;
-      status?: string;
-      status_reason?: string | null;
-      sending_now?: boolean;
-      allowed_actions?: string[];
-    }>(`/autogtm/campaigns/${campaignId}/status`),
-  );
-  const state = code(res.state ?? res.status);
-  const reason = code(res.status_reason);
-  const label = state && STATE_LABELS[state] ? STATE_LABELS[state] : "Status unavailable";
-  const detail = state && STATE_LABELS[state] ? describeState(state, reason) : "";
-  return {
-    state,
-    status: state,
-    reason,
-    label,
-    detail,
-    description: detail || label,
-    sendingNow: Boolean(res.sending_now),
-    allowedActions: Array.isArray(res.allowed_actions) ? res.allowed_actions.filter((a) => KNOWN_ACTIONS.has(a)) : [],
-  };
+  return readStatus(accountId, campaignId);
 }
 
+/** Starts the lead search of a new campaign. A search sends nothing, so no budget is needed here. */
 export async function startSearch(accountId: string, campaignId: number) {
-  await ownCampaign(accountId, campaignId);
-  const [acct] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
-  if (acct?.status !== "active") throw new AccountSuspended();
-  const st = await getCampaignStatus(accountId, campaignId);
-  if (st.state === "zero_budget") {
-    throw new GatewayError("Set a daily budget first.");
-  }
-  if (!st.allowedActions.includes("start")) {
-    throw new GatewayError("Lead search cannot be started right now.");
+  const { campaign } = await ownCampaign(accountId, campaignId);
+  await requireActive(accountId);
+  // From any other status, start would go on to send.
+  if (campaign.status !== "discovery") throw new GatewayError("This campaign has already searched for leads.");
+  const status = await readStatus(accountId, campaignId);
+  if (!status.allowedActions.includes("start")) {
+    throw new GatewayError(status.detail || "The lead search can't start yet. Try again in a few minutes.");
   }
   await upstream(accountId, () => explee(`/autogtm/campaigns/${campaignId}/start`, {}));
 }
 
 export async function resumeCampaign(accountId: string, campaignId: number) {
-  const { project } = await ownCampaign(accountId, campaignId);
-  const [acct] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
-  if (acct?.status !== "active") throw new AccountSuspended();
+  const { project, campaign } = await ownCampaign(accountId, campaignId);
+  await requireActive(accountId);
+  if (campaign.status !== "listening") throw new GatewayError("This campaign isn't paused.");
+  // A stopped review that is started again sends without another approval.
+  if (!(await reviewRow(project.id, campaignId))?.approvedAt) {
+    throw new GatewayError("Review and approve this campaign first.");
+  }
   if (project.reviewGate || project.dailyBudgetUsd <= 0) {
-    throw new GatewayError("Approve a campaign and set a daily budget before resuming.");
+    throw new GatewayError("Set a daily budget above $0 before resuming.");
   }
   await upstream(accountId, () => explee(`/autogtm/campaigns/${campaignId}/start`, {}));
 }
 
+/** Everything the campaign page needs, with one tenant check. */
 export async function getCampaignReview(accountId: string, campaignId: number) {
   const { project, campaign } = await ownCampaign(accountId, campaignId);
-  const isReview = campaign.status === "review" || campaign.status === "listening";
-  if (!isReview) {
-    return {
-      previews: [],
-      firstSeenAt: null,
-      counts: { collectedLeads: 0, leadPool: 0, leadPoolUsed: 0 },
-      approvedAt: null,
-      autoManage: project.autoManage,
-      reviewGate: project.reviewGate,
-      chosenBudgetUsd: project.chosenBudgetUsd,
-    };
-  }
-  const [previewsRes, analyticsRes] = await Promise.all([
-    previewCampaignEmail(accountId, campaignId).catch(() => ({ emails: [] })),
-    getCampaignAnalytics(accountId, "30d").catch(() => ({ campaigns: [] })),
+  const pending = campaign.status === "review" || campaign.status === "listening";
+  const [definition, state, analytics, previews] = await Promise.all([
+    readDefinition(accountId, campaign),
+    readStatus(accountId, campaignId).catch(() => ({
+      state: null,
+      ...describeState(null),
+      sendingNow: false,
+      allowedActions: [] as string[],
+      scheduleResumesOn: null,
+    })),
+    pending ? readAnalytics(accountId, Number(project.expleeProjectId), "all").catch(() => null) : null,
+    pending ? readPreview(accountId, campaignId).catch(() => []) : [],
   ]);
-  await db
-    .insert(campaignReviews)
-    .values({ projectId: project.id, expleeCampaignId: campaignId })
-    .onConflictDoNothing();
-  const cAnalytics = analyticsRes.campaigns.find((c) => c.campaignId === campaignId) as
-    | { collectedLeadsTotal?: number; leadsPoolTotal?: number; leadsPoolUsed?: number }
-    | undefined;
+  // Waiting for review again means the earlier approval no longer covers these leads.
+  if (campaign.status === "review") await forgetApproval(project.id, campaignId);
+  if (campaign.status === "review" || (campaign.status === "listening" && state.state === "awaiting_review")) {
+    await db.insert(campaignReviews).values({ projectId: project.id, expleeCampaignId: campaignId }).onConflictDoNothing();
+  }
+  const row = await reviewRow(project.id, campaignId);
+  const counts = analytics?.campaigns?.find((c) => c.campaign_id === campaignId);
   return {
-    previews: previewsRes.emails,
-    firstSeenAt: new Date(),
+    campaign: definition,
+    state,
     counts: {
-      collectedLeads: cAnalytics?.collectedLeadsTotal ?? 0,
-      leadPool: cAnalytics?.leadsPoolTotal ?? 0,
-      leadPoolUsed: cAnalytics?.leadsPoolUsed ?? 0,
+      collectedLeads: counts?.collected_leads_total ?? 0,
+      leadPool: counts?.leads_pool_total ?? 0,
+      leadPoolUsed: counts?.leads_pool_used ?? 0,
     },
-    approvedAt: null,
+    previews,
+    firstSeenAt: row?.firstSeenAt ?? null,
+    approvedAt: row?.approvedAt ?? null,
     autoManage: project.autoManage,
     reviewGate: project.reviewGate,
     chosenBudgetUsd: project.chosenBudgetUsd,
   };
 }
 
+type UpstreamCopy = {
+  mode?: string;
+  source?: string;
+  subject?: string | null;
+  body?: string | null;
+  warnings?: { code?: string; field?: string | null; token?: string | null }[];
+  stopped?: { at?: string; sent?: number; bounced?: number } | null;
+};
+
+// Codes only: the provider's warning sentences never reach the browser.
+const toMyCopy = (res: UpstreamCopy) => ({
+  mode: res.mode === "my_copy" ? ("my_copy" as const) : ("instructions" as const),
+  source: res.source === "project" ? ("project" as const) : ("campaign" as const),
+  subject: res.subject ?? "",
+  body: res.body ?? "",
+  warnings: (res.warnings ?? []).map((w) => ({
+    code: code(w.code),
+    field: w.field === "subject" || w.field === "body" ? w.field : null,
+    token: w.token?.slice(0, 80) || null,
+  })),
+  stopped: res.stopped
+    ? { at: res.stopped.at ?? null, sent: res.stopped.sent ?? 0, bounced: res.stopped.bounced ?? 0 }
+    : null,
+});
+
 export async function getMyCopy(accountId: string, campaignId: number) {
   await ownCampaign(accountId, campaignId);
-  const res = await upstream(accountId, () =>
-    explee<{
-      mode?: string;
-      source?: string;
-      subject?: string | null;
-      body?: string | null;
-      warnings?: { code?: string; token?: string }[];
-    }>(`/autogtm/campaigns/${campaignId}/my-copy`),
-  );
-  return {
-    mode: code(res.mode),
-    source: code(res.source),
-    subject: res.subject ?? null,
-    body: res.body ?? null,
-    warnings: (res.warnings ?? []).map((w) => ({
-      code: w.code ? code(w.code) : null,
-      token: w.token ?? null,
-    })),
-  };
+  return toMyCopy(await upstream(accountId, () => explee<UpstreamCopy>(`/autogtm/campaigns/${campaignId}/my-copy`)));
 }
+
+const copySchema = z.strictObject({
+  mode: z.enum(["instructions", "my_copy"]).optional(),
+  subject: z.string().max(MY_COPY_LIMITS.subject).optional(),
+  body: z.string().max(MY_COPY_LIMITS.body).optional(),
+});
 
 export async function updateMyCopy(
   accountId: string,
@@ -858,67 +960,78 @@ export async function updateMyCopy(
   patch: { mode?: string; subject?: string; body?: string },
 ) {
   await ownCampaign(accountId, campaignId);
-  const [acct] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
-  if (acct?.status !== "active") throw new AccountSuspended();
-  await upstream(accountId, () =>
-    explee(
-      `/autogtm/campaigns/${campaignId}/my-copy`,
-      {
-        ...(patch.mode !== undefined && { mode: patch.mode }),
-        ...(patch.subject !== undefined && { subject: patch.subject }),
-        ...(patch.body !== undefined && { body: patch.body }),
-      },
-      "PATCH",
-    ),
-  );
+  const parsed = copySchema.safeParse(patch);
+  if (!parsed.success) throw new GatewayError("Keep the subject under 300 characters and the email under 3,000.");
+  await requireActive(accountId);
+  const res = await upstream(accountId, async () => {
+    try {
+      return await explee<UpstreamCopy>(
+        `/autogtm/campaigns/${campaignId}/my-copy`,
+        parsed.data,
+        "PATCH",
+        CONTENT_CHECK_MS,
+      );
+    } catch (error) {
+      if (error instanceof ProviderError && error.status === 422) {
+        throw new GatewayError("That copy couldn't be saved. Check the variables, and remove any links or addresses.");
+      }
+      if (error instanceof ProviderError && error.status === 409) {
+        throw new GatewayError(
+          "That copy couldn't be saved. If this campaign uses your project's shared copy, switch to its own copy first. Otherwise reload and try again.",
+        );
+      }
+      throw error;
+    }
+  });
+  return toMyCopy(res);
 }
 
 export async function setMyCopySource(accountId: string, campaignId: number, source: "project" | "campaign") {
   await ownCampaign(accountId, campaignId);
-  const [acct] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
-  if (acct?.status !== "active") throw new AccountSuspended();
-  await upstream(accountId, () =>
-    explee(`/autogtm/campaigns/${campaignId}/my-copy/source`, { source }, "PATCH"),
-  );
+  if (source !== "project" && source !== "campaign") throw new GatewayError("Pick where the email comes from.");
+  await requireActive(accountId);
+  await upstream(accountId, () => explee(`/autogtm/campaigns/${campaignId}/my-copy/source`, { source }, "PUT"));
 }
 
-export async function getAutoReply(accountId: string, campaignId: number) {
-  await ownCampaign(accountId, campaignId);
+export async function getAutoReply(accountId: string) {
+  const project = await ownProject(accountId);
   const res = await upstream(accountId, () =>
-    explee<{
-      auto_reply_enabled?: boolean;
-      auto_reply_delay_minutes?: number;
-      reply_cc_emails?: string[];
-    }>(`/autogtm/campaigns/${campaignId}/auto-reply`),
+    explee<{ auto_reply_enabled?: boolean; auto_reply_delay_minutes?: number; reply_cc_emails?: string[] }>(
+      `/autogtm/projects/${Number(project.expleeProjectId)}/autopilot`,
+    ),
   );
   return {
-    autoReplyEnabled: Boolean(res.auto_reply_enabled),
-    autoReplyDelayMinutes: res.auto_reply_delay_minutes ?? 0,
-    replyCcEmails: Array.isArray(res.reply_cc_emails) ? res.reply_cc_emails : [],
+    autoReplyEnabled: res.auto_reply_enabled === true,
+    delayMinutes: res.auto_reply_delay_minutes ?? 0,
+    ccEmails: strings(res.reply_cc_emails),
   };
 }
 
+const autoReplySchema = z.strictObject({
+  autoReplyEnabled: z.boolean().optional(),
+  delayMinutes: z.literal(AUTO_REPLY_DELAYS.map((d) => d.value)).optional(),
+  ccEmails: z.array(z.email()).max(MAX_CC).optional(),
+});
+
+/** Writes the three auto-reply fields only. Auto-manage is a different switch and stays off. */
 export async function updateAutoReply(
   accountId: string,
-  campaignId: number,
-  patch: {
-    autoReplyEnabled?: boolean;
-    autoReplyDelayMinutes?: number;
-    replyCcEmails?: string[];
-  },
+  patch: { autoReplyEnabled?: boolean; delayMinutes?: number; ccEmails?: string[] },
 ) {
-  await ownCampaign(accountId, campaignId);
-  const [acct] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
-  if (acct?.status !== "active") throw new AccountSuspended();
+  const project = await ownProject(accountId);
+  const parsed = autoReplySchema.safeParse(patch);
+  if (!parsed.success) {
+    throw new GatewayError(`Pick a delay from the list and enter up to ${MAX_CC} valid email addresses.`);
+  }
+  await requireActive(accountId);
+  const { autoReplyEnabled, delayMinutes, ccEmails } = parsed.data;
   await upstream(accountId, () =>
     explee(
-      `/autogtm/campaigns/${campaignId}/auto-reply`,
+      `/autogtm/projects/${Number(project.expleeProjectId)}/autopilot`,
       {
-        ...(patch.autoReplyEnabled !== undefined && { auto_reply_enabled: patch.autoReplyEnabled }),
-        ...(patch.autoReplyDelayMinutes !== undefined && {
-          auto_reply_delay_minutes: patch.autoReplyDelayMinutes,
-        }),
-        ...(patch.replyCcEmails !== undefined && { reply_cc_emails: patch.replyCcEmails }),
+        ...(autoReplyEnabled !== undefined && { auto_reply_enabled: autoReplyEnabled }),
+        ...(delayMinutes !== undefined && { auto_reply_delay_minutes: delayMinutes }),
+        ...(ccEmails !== undefined && { reply_cc_emails: ccEmails }),
       },
       "PATCH",
     ),
