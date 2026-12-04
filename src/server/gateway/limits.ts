@@ -11,8 +11,8 @@ export async function guardProvider(accountId: string) {
     console.error(`Provider limit reached: ${key}`);
     throw new Busy();
   };
-  await limit(`provider:acct:${accountId}:m`, 90, 60);
-  await limit(`provider:acct:${accountId}:h`, 1500, 3600);
-  await limit("provider:customers:m", 300, 60);
+  await limit(`provider:acct:${accountId}:m`, 150, 60);
+  await limit(`provider:acct:${accountId}:h`, 3000, 3600);
+  await limit("provider:customers:m", 400, 60);
   await limit("provider:customers:h", 8000, 3600);
 }
