@@ -38,6 +38,10 @@ export async function explee<T>(
   }
   // A 4xx is a refused request. A 5xx may have done the work first.
   if (!response.ok) {
+    // The reason for a refusal is only in the body. Server log only, never shown to a customer.
+    if (response.status === 422 || response.status === 409) {
+      console.error(`Provider refusal ${path}: ${(await response.text().catch(() => "")).slice(0, 500)}`);
+    }
     throw new ProviderError(`${path}: ${response.status}`, response.status >= 500, response.status);
   }
   try {
