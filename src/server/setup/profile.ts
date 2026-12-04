@@ -19,14 +19,14 @@ const schema = z.object({
   ),
 });
 
-export async function getProfile(accountId: string): Promise<CompanyProfileData> {
+/** The saved profile, or null when the customer has never saved one. */
+export async function findProfile(accountId: string): Promise<CompanyProfileData | null> {
   const [row] = await db.select().from(companyProfiles).where(eq(companyProfiles.accountId, accountId));
-  return {
-    about: row?.about ?? "",
-    facts: row?.facts ?? "",
-    avoid: row?.avoid ?? "",
-    meetingLink: row?.meetingLink ?? "",
-  };
+  return row ? { about: row.about, facts: row.facts, avoid: row.avoid, meetingLink: row.meetingLink } : null;
+}
+
+export async function getProfile(accountId: string): Promise<CompanyProfileData> {
+  return (await findProfile(accountId)) ?? { about: "", facts: "", avoid: "", meetingLink: "" };
 }
 
 export async function saveProfile(accountId: string, input: CompanyProfileData) {

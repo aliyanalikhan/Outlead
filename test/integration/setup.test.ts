@@ -10,7 +10,8 @@ import {
   saveScheduleAction,
   saveTargetingAction,
 } from "@/server/setup/actions";
-import { composeInstructions, splitInstructions } from "@/server/setup/instructions";
+import { applyProfile } from "@/server/setup/apply-profile";
+import { composeInstructions, splitInstructions, suggestProfile } from "@/server/setup/instructions";
 import { changedTargeting, readTargeting } from "@/server/setup/targeting";
 import { truncateAll } from "../setup/db";
 
@@ -40,6 +41,11 @@ describe("setup instructions and targeting", () => {
     expect(composeInstructions(EMPTY, "Own text")).toEqual({ ok: true, text: "Own text" });
     expect(splitInstructions("Own text")).toEqual({ profileBlock: "", customInstructions: "Own text" });
     expect(composeInstructions(EMPTY, "a".repeat(3012))).toEqual({ ok: false, overBy: 12 });
+  });
+
+  it("suggests a profile from the analysis within the field limits", () => {
+    expect(suggestProfile({ offer: "o".repeat(900), customerProblem: null })).toEqual({ ...EMPTY, about: "o".repeat(600) });
+    expect(suggestProfile({ offer: null, customerProblem: "Slow quotes" }).facts).toBe("Problem we solve: Slow quotes");
   });
 
   it("finds only the targeting fields that changed", () => {
@@ -121,6 +127,19 @@ describe("setup actions", () => {
       },
     ]);
     expect(timeout).toHaveBeenCalledWith(90_000);
+  });
+
+  it("puts a saved profile into a campaign once, and does nothing without one", async () => {
+    await applyProfile(accountId, 101);
+    expect(patches).toEqual([]);
+    await saveProfileAction({}, form({ about: "We build widgets." }));
+    await applyProfile(accountId, 101);
+    expect(patches.map((p) => p.body)).toEqual([
+      { instructions: "[Company facts]\nAbout: We build widgets.\n[End company facts]\n\nKeep it short." },
+    ]);
+    instructions = String(patches[0].body.instructions);
+    await applyProfile(accountId, 101);
+    expect(patches).toHaveLength(1);
   });
 
   it("refuses a bad meeting link, an overage and gives a plain message when the text is refused", async () => {

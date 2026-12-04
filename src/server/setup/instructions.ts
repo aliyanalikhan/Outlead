@@ -1,4 +1,4 @@
-import { INSTRUCTIONS_LIMIT } from "@/lib/setup-options";
+import { INSTRUCTIONS_LIMIT, PROFILE_LIMITS } from "@/lib/setup-options";
 
 const START = "[Company facts]";
 const END = "[End company facts]";
@@ -18,6 +18,17 @@ export function profileBlock(profile: CompanyProfileData): string {
     .filter(([, value]) => value.trim())
     .map(([label, value]) => `${label}: ${value.trim()}`);
   return lines.length ? [START, ...lines, END].join("\n") : "";
+}
+
+/** A first company profile from what the website analysis wrote into a campaign. */
+export function suggestProfile(d: { offer: string | null; customerProblem: string | null }): CompanyProfileData {
+  const clip = (text: string, max: number) => text.slice(0, max).trim();
+  return {
+    about: clip(d.offer ?? "", PROFILE_LIMITS.about),
+    facts: clip(d.customerProblem ? `Problem we solve: ${d.customerProblem}` : "", PROFILE_LIMITS.facts),
+    avoid: "",
+    meetingLink: "",
+  };
 }
 
 export function splitInstructions(raw: string | null | undefined) {

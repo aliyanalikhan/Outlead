@@ -10,9 +10,9 @@ import { type CompanyProfileData, profileBlock } from "@/server/setup/instructio
 import { saveProfileAction } from "@/server/setup/actions";
 
 const FIELDS = [
-  { id: "about", label: "About your company", rows: 4 },
-  { id: "facts", label: "Facts the emails may use", rows: 5 },
-  { id: "avoid", label: "Things to avoid", rows: 3 },
+  { id: "about", label: "About your company", rows: 4, ask: "What do you sell, and who is it for?" },
+  { id: "facts", label: "Facts the emails may use", rows: 5, ask: "Which results, customers or numbers may we mention?" },
+  { id: "avoid", label: "Things to avoid", rows: 3, ask: "What should an email never say or promise?" },
 ] as const;
 
 export function CompanyForm({
@@ -34,7 +34,7 @@ export function CompanyForm({
       {campaignId && <input type="hidden" name="campaignId" value={campaignId} />}
       {FIELDS.map((f) => (
         <Field key={f.id} id={f.id} label={f.label}>
-          <Textarea id={f.id} name={f.id} rows={f.rows} value={values[f.id]} onChange={(e) => set(f.id, e.target.value)} />
+          <Textarea id={f.id} name={f.id} rows={f.rows} placeholder={f.ask} value={values[f.id]} onChange={(e) => set(f.id, e.target.value)} />
           <CharCounter used={values[f.id].length} limit={PROFILE_LIMITS[f.id]} />
         </Field>
       ))}
@@ -62,7 +62,7 @@ export function CompanyForm({
       <p className="text-sm text-muted-foreground">
         {campaignId
           ? "Saving also updates the selected campaign's email instructions. Other campaigns pick up your profile the next time you save their email sequence."
-          : "Your profile is added to a campaign's email instructions when you save its email sequence."}
+          : "Your profile is added to a campaign's email instructions when you start its lead search or save its email sequence."}
       </p>
       <SaveRow pending={pending} state={state} />
     </form>

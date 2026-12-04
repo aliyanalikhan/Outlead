@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { Field, FormAlert, SubmitButton } from "@/components/auth/auth-ui";
+import { Button } from "@/components/ui/button";
 import {
   campaignActionForm,
   type FormState,
@@ -16,9 +17,11 @@ type Props = {
   value?: string;
   label: string;
   busy: string;
+  /** Small button for a table row. */
+  compact?: boolean;
 };
 
-function CampaignButton({ action, campaignId, value, label, busy }: Props) {
+function CampaignButton({ action, campaignId, value, label, busy, compact }: Props) {
   const [state, submit, pending] = useActionState(action, {});
   return (
     <form action={submit} className="flex flex-col items-start gap-2">
@@ -26,7 +29,13 @@ function CampaignButton({ action, campaignId, value, label, busy }: Props) {
       {value && <input type="hidden" name="action" value={value} />}
       <FormAlert message={state.error ?? ""} />
       <div>
-        <SubmitButton pending={pending} label={label} busy={busy} />
+        {compact ? (
+          <Button type="submit" variant="outline" size="sm" disabled={pending}>
+            {pending ? busy : label}
+          </Button>
+        ) : (
+          <SubmitButton pending={pending} label={label} busy={busy} />
+        )}
       </div>
     </form>
   );
@@ -36,12 +45,26 @@ export const FindLeadsButton = ({ campaignId }: { campaignId: number }) => (
   <CampaignButton action={startSearchAction} campaignId={campaignId} label="Find leads" busy="Starting…" />
 );
 
-export const ResumeButton = ({ campaignId }: { campaignId: number }) => (
-  <CampaignButton action={resumeCampaignAction} campaignId={campaignId} label="Resume sending" busy="Resuming…" />
+export const ResumeButton = ({ campaignId, compact }: { campaignId: number; compact?: boolean }) => (
+  <CampaignButton
+    action={resumeCampaignAction}
+    campaignId={campaignId}
+    label="Resume sending"
+    busy="Resuming…"
+    compact={compact}
+  />
 );
 
-export function CampaignLifecycleControls({ campaignId, status }: { campaignId: number; status: string | null }) {
-  const props = { action: campaignActionForm, campaignId };
+export function CampaignLifecycleControls({
+  campaignId,
+  status,
+  compact,
+}: {
+  campaignId: number;
+  status: string | null;
+  compact?: boolean;
+}) {
+  const props = { action: campaignActionForm, campaignId, compact };
   return (
     <div className="flex flex-wrap items-start gap-2">
       {status === "outreach" && <CampaignButton {...props} value="stop" label="Pause campaign" busy="Pausing…" />}

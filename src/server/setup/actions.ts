@@ -34,7 +34,8 @@ const save = (page: string, task: (accountId: string) => Promise<void>) =>
 
 export async function saveProfileAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const campaignId = campaignOf(formData);
-  return save("company", async (accountId) => {
+  // The Overview too: its onboarding card holds this form.
+  return runAction("", async (accountId) => {
     const profile = await saveProfile(accountId, {
       about: text(formData, "about"),
       facts: text(formData, "facts"),
@@ -45,7 +46,7 @@ export async function saveProfileAction(_prev: FormState, formData: FormData): P
     const { brief } = await getCampaign(accountId, campaignId);
     const { customInstructions } = splitInstructions(brief.instructions);
     await updateCampaign(accountId, campaignId, { instructions: compose(profile, customInstructions) });
-  });
+  }, ["/app", "/app/setup/company"]);
 }
 
 export async function saveTargetingAction(_prev: FormState, formData: FormData): Promise<FormState> {

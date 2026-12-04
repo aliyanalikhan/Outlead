@@ -8,8 +8,8 @@ import { ensureAccount } from "@/db/ensure-account";
 import { getCampaign } from "@/server/gateway";
 import { requireUser } from "@/server/session";
 import { loadSetupContext } from "@/server/setup/context";
-import { splitInstructions } from "@/server/setup/instructions";
-import { getProfile } from "@/server/setup/profile";
+import { splitInstructions, suggestProfile } from "@/server/setup/instructions";
+import { findProfile, getProfile } from "@/server/setup/profile";
 
 export const metadata: Metadata = { title: "Company profile" };
 // Saving runs a content check that can take a minute.
@@ -24,8 +24,10 @@ export default async function CompanyProfilePage({ searchParams }: { searchParam
   }
 
   const { campaigns, selected } = context;
-  const profile = await getProfile(accountId);
+  const saved = await findProfile(accountId);
   const campaign = selected ? await orNull(getCampaign(accountId, selected)) : null;
+  const suggested = !saved && campaign ? suggestProfile(campaign.definition) : null;
+  const profile = saved ?? suggested ?? (await getProfile(accountId));
 
   return (
     <>
@@ -33,6 +35,7 @@ export default async function CompanyProfilePage({ searchParams }: { searchParam
       <CampaignPicker campaigns={campaigns} selected={selected} basePath="/app/setup/company" />
       <div className="flex max-w-[720px] flex-col gap-4">
         {selected && !campaign && <FormAlert message={LOAD_FAILED} />}
+        {suggested && <FormAlert neutral message="Filled in from your website analysis. Check it, then save." />}
         <section aria-label="Company facts" className="rounded-[12px] border bg-card p-6">
           <CompanyForm
             key={selected}

@@ -6,6 +6,7 @@ import { FormAlert, LINK } from "@/components/auth/auth-ui";
 import { BudgetForm } from "@/components/outreach/forms";
 import { CampaignTable } from "@/components/overview/campaign-table";
 import { KpiStrip } from "@/components/overview/kpi-strip";
+import { Onboarding } from "@/components/overview/onboarding";
 import { ProjectState } from "@/components/overview/project-state";
 import { SpendChart } from "@/components/overview/spend-chart";
 import { orNull } from "@/components/setup/fallback";
@@ -20,6 +21,7 @@ import { listCampaigns } from "@/server/gateway";
 import { dailyPriceMicros, projectFor } from "@/server/outreach/service";
 import { syncOnVisit } from "@/server/outreach/visit";
 import { requireUser } from "@/server/session";
+import { findProfile } from "@/server/setup/profile";
 
 export const metadata: Metadata = { title: "Overview" };
 export const maxDuration = 60;
@@ -66,6 +68,10 @@ export default async function OverviewPage({
   const chosen = await dailyPriceMicros(project.chosenBudgetUsd);
   const perDollar = emailsPerDollar((await priceOf("email_send")).customerUnitPriceMicros);
   const waiting = campaigns?.find((c) => c.status === "review");
+  const live = campaigns?.filter((c) => c.status !== "archived") ?? [];
+  const onboarding = account?.status === "active" && live.length > 0 && !(await findProfile(accountId));
+  // Only while nothing has got past the lead search.
+  const first = live.every((c) => c.status === "discovery") ? live[0] : undefined;
 
   // What the owner has to do next, if anything.
   const action =
@@ -85,7 +91,14 @@ export default async function OverviewPage({
           ? { title: "A campaign is ready for your review.", text: waiting.name, label: "Review", href: `/app/campaigns/${waiting.id}` }
           : available === 0
             ? { title: "You have no credit left.", text: "Add credit to keep searching and sending.", label: "Top up", href: "/app/billing" }
-            : null;
+            : first && !onboarding
+              ? {
+                  title: "Next: find leads.",
+                  text: `Open ${first.name} and start the search. Nothing is sent during it.`,
+                  label: "Open campaign",
+                  href: `/app/campaigns/${first.id}`,
+                }
+              : null;
 
   return (
     <div className="mx-auto flex max-w-[1240px] flex-col gap-5">
@@ -124,6 +137,8 @@ export default async function OverviewPage({
           </Link>
         </div>
       )}
+
+      {onboarding && <Onboarding accountId={accountId} campaignIds={live.map((c) => c.id)} />}
 
       {analytics.unavailable && (
         <FormAlert neutral message="We couldn't load your numbers just now. Please refresh in a moment." />

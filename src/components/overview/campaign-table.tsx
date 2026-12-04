@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CampaignLifecycleControls, ResumeButton } from "@/components/outreach/campaign-controls";
 import { statusLabel } from "@/lib/review";
 import { cn } from "@/lib/utils";
 
@@ -72,10 +73,10 @@ export function CampaignTable({
           {campaigns.length === 0 ? "Suggested campaigns appear here after the analysis." : "No campaigns here."}
         </p>
       ) : (
-        <table className="w-full min-w-[720px] text-left">
+        <table className="w-full min-w-[920px] text-left">
           <thead>
             <tr className="border-y bg-background text-xs text-muted-foreground">
-              {["Name", "Status", "Leads", "Sent", "Reply rate", "Hot"].map((h, i) => (
+              {["Name", "Status", "Leads", "Sent", "Reply rate", "Hot", "Actions"].map((h, i) => (
                 <th key={h} scope="col" className={cn("px-[18px] py-2 font-normal", i > 1 && "text-right")}>
                   {h}
                 </th>
@@ -97,6 +98,13 @@ export function CampaignTable({
                 <td className={CELL}>{num(r.s?.emailsSent ?? 0)}</td>
                 <td className={CELL}>{rate(r.s?.replies ?? 0, r.s?.emailsSent ?? 0)}</td>
                 <td className={CELL}>{num(r.s?.hotLeads ?? 0)}</td>
+                <td className="px-[18px] py-3">
+                  <div className="flex flex-wrap items-start justify-end gap-2">
+                    {/* The server refuses a resume that was never approved and says so. */}
+                    {r.status === "listening" && <ResumeButton campaignId={r.id} compact />}
+                    <CampaignLifecycleControls campaignId={r.id} status={r.status} compact />
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -110,6 +118,7 @@ export function CampaignTable({
               <td className={CELL}>{num(total((s) => s.emailsSent))}</td>
               <td className={CELL}>{rate(total((s) => s.replies), total((s) => s.emailsSent))}</td>
               <td className={CELL}>{num(total((s) => s.hotLeads))}</td>
+              <td />
             </tr>
           </tfoot>
         </table>

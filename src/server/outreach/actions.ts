@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { applyProfile } from "@/server/setup/apply-profile";
 import {
   approveCampaign,
   campaignAction,
@@ -55,7 +56,14 @@ export async function approveCampaignAction(_prev: FormState, formData: FormData
 
 export async function startSearchAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const id = Number(formData.get("campaignId"));
-  return runAction("", (accountId) => startSearch(accountId, id), campaignPages(id));
+  return runAction(
+    "",
+    async (accountId) => {
+      await applyProfile(accountId, id);
+      await startSearch(accountId, id);
+    },
+    campaignPages(id),
+  );
 }
 
 export async function resumeCampaignAction(_prev: FormState, formData: FormData): Promise<FormState> {
