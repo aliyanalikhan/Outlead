@@ -122,3 +122,4 @@ Resume file: None
 | 2026-12-03 | Test login script | quick/20261203-test-user |
 | 2026-12-04 | Admin credit and markup forms | quick/20261204-admin-forms |
 | 2026-12-04 | Online top-up switched off | quick/20261204-topup-off |
+| 2026-12-04 | Onboarding after analysis, campaign controls, email page error | quick/20261204-onboarding-feedback |
