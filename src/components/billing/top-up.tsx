@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
-import { PACKS } from "@/content/pricing";
+import { PACKS, TOPUP_ENABLED } from "@/content/pricing";
 import { cn } from "@/lib/utils";
 
 const label = (usd: number) => `$${usd.toLocaleString("en-US")}`;
@@ -78,7 +78,9 @@ export function TopUp({
       </div>
       <p className="text-sm text-muted-foreground">Plus applicable taxes</p>
       <div className="flex justify-end">
-        {accountId ? (
+        {accountId && !TOPUP_ENABLED ? (
+          <p className="text-sm text-muted-foreground">Online top-up isn&apos;t available yet.</p>
+        ) : accountId ? (
           <Button disabled={!paddle} onClick={buy}>
             Top up {label(selected.usd)}
           </Button>

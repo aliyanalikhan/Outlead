@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { PACKS } from "../../src/content/pricing";
+import { PACKS, TOPUP_ENABLED } from "../../src/content/pricing";
 import { expect, queryDb, signUpAndVerify, test } from "./helpers";
 
 // Stands in for Paddle's script and records what the page asks of it.
@@ -24,6 +24,7 @@ const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls:
 
 for (const path of ["/app/billing", "/pricing"]) {
   test(`${path}: the slider picks the amount that checkout charges`, async ({ page, baseURL }) => {
+    test.skip(!TOPUP_ENABLED, "online top-up is switched off");
     const account = await signUpAndVerify(page);
     const [{ id: accountId }] = await queryDb<{ id: string }>(
       `select a.id from accounts a join "user" u on u.id = a.owner_user_id where u.email = $1`,

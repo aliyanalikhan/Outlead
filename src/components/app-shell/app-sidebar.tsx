@@ -4,6 +4,7 @@ import { Lock } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, useSidebar } from "@/components/ui/sidebar";
+import { TOPUP_ENABLED } from "@/content/pricing";
 import { cn } from "@/lib/utils";
 import { navItems, type NavItem } from "./nav-items";
 import { UserMenu } from "./user-menu";
@@ -89,7 +90,7 @@ export function AppSidebar({
         <div className="rounded-lg border bg-card p-3">
           <p className="font-mono text-xs tabular-nums">{`Credit: ${creditLabel}`}</p>
           <Link href="/app/billing" onClick={close} className="mt-2 inline-block text-xs font-medium hover:underline">
-            Top up →
+            {TOPUP_ENABLED ? "Top up →" : "View balance →"}
           </Link>
         </div>
         <UserMenu name={name} email={email} />

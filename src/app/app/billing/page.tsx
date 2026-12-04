@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import { PageTitle } from "@/components/app-shell/page-title";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { TopUp } from "@/components/billing/top-up";
+import { CONTACT } from "@/components/legal/legal-page";
 import { Button } from "@/components/ui/button";
+import { TOPUP_ENABLED } from "@/content/pricing";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
 import { accounts, wallets } from "@/db/schema";
@@ -49,19 +51,25 @@ export default async function BillingPage({
             </p>
           )}
         </div>
-        <div>
-          <h2 className="text-base font-semibold">Prepaid</h2>
-          <p className="text-sm text-muted-foreground">
-            Top up when you need to. Credits are non-refundable once purchased.
-          </p>
-        </div>
-        <div className="border-t pt-4">
-          {account?.status === "suspended" ? (
-            <FormAlert neutral message="Top-ups are unavailable while your account is suspended." />
-          ) : (
-            <TopUp {...paddleConfig()} email={user.email} accountId={accountId} />
-          )}
-        </div>
+        {TOPUP_ENABLED ? (
+          <>
+            <div>
+              <h2 className="text-base font-semibold">Prepaid</h2>
+              <p className="text-sm text-muted-foreground">
+                Top up when you need to. Credits are non-refundable once purchased.
+              </p>
+            </div>
+            <div className="border-t pt-4">
+              {account?.status === "suspended" ? (
+                <FormAlert neutral message="Top-ups are unavailable while your account is suspended." />
+              ) : (
+                <TopUp {...paddleConfig()} email={user.email} accountId={accountId} />
+              )}
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">To add credit, contact {CONTACT}.</p>
+        )}
         {billing && (
           <form action={openBillingPortal}>
             <Button type="submit" variant="outline">

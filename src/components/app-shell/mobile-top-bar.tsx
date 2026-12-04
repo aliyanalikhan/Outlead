@@ -4,6 +4,7 @@ import { PanelLeft } from "lucide-react";
 import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 import { useSidebar } from "@/components/ui/sidebar";
+import { TOPUP_ENABLED } from "@/content/pricing";
 
 export function MobileTopBar({ creditLabel }: { creditLabel?: string }) {
   const { toggleSidebar } = useSidebar();
@@ -22,7 +23,7 @@ export function MobileTopBar({ creditLabel }: { creditLabel?: string }) {
         <div className="ml-auto flex items-center gap-2 pr-2">
           <p className="font-mono text-sm tabular-nums">{`Credit: ${creditLabel}`}</p>
           <Link href="/app/billing" className="text-sm font-semibold text-primary underline-offset-4 hover:underline">
-            Top up
+            {TOPUP_ENABLED ? "Top up" : "Balance"}
           </Link>
         </div>
       )}

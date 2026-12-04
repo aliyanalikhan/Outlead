@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { TOPUP_ENABLED } from "../../src/content/pricing";
 import { expect, signUpAndVerify, test, uniqueEmail } from "./helpers";
 
 const SECTIONS = ["Leads", "Campaigns", "Inbox", "Analytics", "Billing", "Settings"];
@@ -36,10 +37,11 @@ test("every section is reachable, with logout available", async ({ page }) => {
     await shot(page, `app-${label.toLowerCase()}`);
   }
   await page.goto("/app/campaigns");
-  await expect(page.getByRole("link", { name: "Buy credits" })).toHaveAttribute("href", "/app/billing");
+  const buy = TOPUP_ENABLED ? "Buy credits" : "View balance";
+  await expect(page.getByRole("link", { name: buy, exact: true })).toHaveAttribute("href", "/app/billing");
   await page.goto("/app/billing");
   await expect(page.getByText("$0.00", { exact: true })).toBeVisible();
-  await expect(page.getByRole("slider", { name: "Top-up amount" })).toBeVisible();
+  await expect(page.getByRole("slider", { name: "Top-up amount" })).toHaveCount(TOPUP_ENABLED ? 1 : 0);
 });
 
 test("the grouped nav and the credit top bar are in the shell", async ({ page }) => {
@@ -60,7 +62,7 @@ test("the grouped nav and the credit top bar are in the shell", async ({ page })
   }
   // The phone bar and the desktop bar are both in the DOM; only one is visible.
   await expect(page.getByText("Credit: $0.00").locator("visible=true")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Top up" }).locator("visible=true")).toHaveAttribute(
+  await expect(page.getByRole("link", { name: TOPUP_ENABLED ? "Top up" : "View balance →" }).locator("visible=true")).toHaveAttribute(
     "href",
     "/app/billing",
   );

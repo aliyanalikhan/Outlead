@@ -13,6 +13,9 @@ const option = (usd: number, priceId: string): TopUpOption => ({
   creditMicros: usd * 1_000_000,
 });
 
+// Off until Paddle verifies the account; the owner adds credit in /app/admin meanwhile.
+export const TOPUP_ENABLED: boolean = false;
+
 export const PACKS: TopUpOption[] = [
   option(50, "pri_01m8tfr997ef45b294xnkedcej"),
   option(100, "pri_01m8tfr9m1vmj17s8czev7h0yf"),
