@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, isNotNull } from "drizzle-orm";
+import { cache } from "react";
 import { z } from "zod";
 import {
   AUTO_REPLY_DELAYS,
@@ -41,9 +42,9 @@ async function upstream<T>(accountId: string, run: () => Promise<T>): Promise<T>
     return await run();
   } catch (error) {
     if (error instanceof ProviderError) {
+      console.error("Gateway provider error:", error.message);
       if (error.status === 404) throw new NotFound();
       if (error.status === 429) throw new GatewayError("We're busy right now. Please try again in a moment.");
-      console.error("Gateway provider error:", error.message);
       throw new GatewayError("Something went wrong. Please try again in a moment.");
     }
     throw error;
@@ -56,12 +57,17 @@ async function ownProject(accountId: string) {
   return project;
 }
 
+// One campaign list per page render: every campaign read checks ownership against it.
+const accountCampaigns = cache((accountId: string, expleeProjectId: number | null) =>
+  upstream(accountId, () => outreachListCampaigns({ expleeProjectId }, true)),
+);
+
 const campaignIdSchema = z.number().int().min(1).max(2147483647);
 
 async function ownCampaign(accountId: string, campaignId: number) {
   if (!campaignIdSchema.safeParse(campaignId).success) throw new NotFound();
   const project = await ownProject(accountId);
-  const campaigns = await upstream(accountId, () => outreachListCampaigns(project, true));
+  const campaigns = await accountCampaigns(accountId, project.expleeProjectId);
   const match = campaigns.find((c) => c.id === campaignId);
   if (!match) throw new NotFound();
   return { project, campaign: match };
@@ -84,7 +90,7 @@ export async function getProject(accountId: string, projectId: string) {
 
 export async function listCampaigns(accountId: string) {
   const project = await ownProject(accountId);
-  const campaigns = await upstream(accountId, () => outreachListCampaigns(project));
+  const campaigns = await accountCampaigns(accountId, project.expleeProjectId);
   return campaigns.map((c) => ({
     id: c.id,
     name: c.name,
@@ -407,7 +413,7 @@ export async function sendReply(accountId: string, campaignId: number, personId:
 
 export async function listHotLeads(accountId: string) {
   const project = await ownProject(accountId);
-  const campaigns = await upstream(accountId, () => outreachListCampaigns(project, true));
+  const campaigns = await accountCampaigns(accountId, project.expleeProjectId);
   const ownIds = new Set(campaigns.map((c) => c.id));
   const res = await upstream(accountId, () =>
     explee<{
@@ -800,7 +806,7 @@ const readAnalytics = (accountId: string, projectId: number, window: AnalyticsWi
 
 export async function getCampaignAnalytics(accountId: string, window: AnalyticsWindow = "7d") {
   const project = await ownProject(accountId);
-  const campaigns = await upstream(accountId, () => outreachListCampaigns(project, true));
+  const campaigns = await accountCampaigns(accountId, project.expleeProjectId);
   const ownIds = new Set(campaigns.map((c) => c.id));
   const res = await readAnalytics(accountId, Number(project.expleeProjectId), window);
   return {

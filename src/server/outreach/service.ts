@@ -507,7 +507,7 @@ export async function setAutoManage(accountId: string, enabled: boolean) {
 
 export type Campaign = { id: number; name: string; status: string; dailyCapMicros: number | null };
 
-export async function listCampaigns(project: Project, includeArchived = false): Promise<Campaign[]> {
+export async function listCampaigns(project: Pick<Project, "expleeProjectId">, includeArchived = false): Promise<Campaign[]> {
   const bps = await markup();
   const q = includeArchived ? "&include_archived=true" : "";
   const { campaigns } = await explee<{
