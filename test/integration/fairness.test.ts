@@ -64,7 +64,7 @@ afterEach(() => {
 });
 
 describe("tenant fairness and provider limits", () => {
-  it("caps flooding account at 30 inbox reads and 3 open holds while serving account B", async () => {
+  it("caps flooding account at 90 inbox reads and 3 open holds while serving account B", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => {
       release = r;
@@ -89,9 +89,9 @@ describe("tenant fairness and provider limits", () => {
     const settled = await flood;
     const okCount = settled.filter((r) => r.status === "fulfilled").length;
     const busyCount = settled.filter((r) => r.status === "rejected" && r.reason instanceof Busy).length;
-    expect(okCount).toBe(30);
-    expect(busyCount).toBe(70);
-    expect(maxInFlightA).toBe(30);
+    expect(okCount).toBe(90);
+    expect(busyCount).toBe(10);
+    expect(maxInFlightA).toBe(90);
 
     // 20 paid lookups for A -> 3 succeed, 17 Busy; B succeeds
     await pool.query("delete from request_counters");
@@ -123,10 +123,10 @@ describe("tenant fairness and provider limits", () => {
     expect(lookupSettled.filter((r) => r.status === "fulfilled")).toHaveLength(3);
   });
 
-  it("enforces 30/m, 600/h, 120/m, 8000/h boundaries and never consumes shared counters on account refusal", async () => {
+  it("enforces 90/m, 1500/h, 300/m, 8000/h boundaries and never consumes shared counters on account refusal", async () => {
     provider.mockImplementation(async () => Response.json({ items: [] }));
 
-    await seedCounter(`provider:acct:${accountA}:m`, 29, 60);
+    await seedCounter(`provider:acct:${accountA}:m`, 89, 60);
     await gateway.listInbox(accountA);
     await expect(gateway.listInbox(accountA)).rejects.toBeInstanceOf(Busy);
 
@@ -135,12 +135,12 @@ describe("tenant fairness and provider limits", () => {
     expect(Number(rows[0]?.count ?? 0)).toBe(1);
 
     await pool.query("delete from request_counters");
-    await seedCounter(`provider:acct:${accountA}:h`, 599, 3600);
+    await seedCounter(`provider:acct:${accountA}:h`, 1499, 3600);
     await gateway.listInbox(accountA);
     await expect(gateway.listInbox(accountA)).rejects.toBeInstanceOf(Busy);
 
     await pool.query("delete from request_counters");
-    await seedCounter("provider:customers:m", 119, 60);
+    await seedCounter("provider:customers:m", 299, 60);
     await gateway.listInbox(accountA);
     await expect(gateway.listInbox(accountB)).rejects.toBeInstanceOf(Busy);
 
@@ -151,7 +151,7 @@ describe("tenant fairness and provider limits", () => {
   });
 
   it("exempts governor, budget lowerings, 0, and auto-manage off when shared counters are exhausted", async () => {
-    await seedCounter("provider:customers:m", 120, 60);
+    await seedCounter("provider:customers:m", 300, 60);
     provider.mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes("/billing/usage")) return Response.json({ days: [] });
