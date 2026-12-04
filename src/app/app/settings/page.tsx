@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { PageTitle } from "@/components/app-shell/page-title";
-import { SubscribeBanner } from "@/components/app-shell/subscribe-banner";
 import { requireUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -15,7 +14,6 @@ export default async function SettingsPage() {
   return (
     <>
       <PageTitle>Settings</PageTitle>
-      <SubscribeBanner />
       <div className="rounded-[12px] border bg-card p-6">
         <h2 className="mb-4 text-base font-semibold">Account</h2>
         <dl className="flex flex-col gap-4">

@@ -1,6 +1,7 @@
 import { SubscribeBanner } from "@/components/app-shell/subscribe-banner";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { AutoRefresh, ProjectForm } from "@/components/outreach/forms";
+import { Working } from "@/components/overview/working";
 
 const PREPARING = ["Reading your website", "Finding your market", "Drafting campaigns"];
 
@@ -34,11 +35,8 @@ export function ProjectState({
         Analysing {project.domain}
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">This usually takes one or two minutes.</p>
-      <ul className="mt-4 list-disc pl-5 text-sm text-muted-foreground">
-        {PREPARING.map((step) => (
-          <li key={step}>{step}</li>
-        ))}
-      </ul>
+      <Working steps={PREPARING} />
+      <p className="mt-4 text-xs text-muted-foreground">This page updates by itself.</p>
       <AutoRefresh seconds={20} />
     </section>
   );

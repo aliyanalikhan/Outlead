@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageTitle } from "@/components/app-shell/page-title";
 import { StatusPill } from "@/components/overview/campaign-table";
+import { Working } from "@/components/overview/working";
 import { FormAlert, LINK } from "@/components/auth/auth-ui";
 import {
   CampaignLifecycleControls,
@@ -29,7 +30,8 @@ import { dailyPriceMicros, projectFor } from "@/server/outreach/service";
 import { requireUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Campaign" };
-export const maxDuration = 60;
+// Starting a search may first run the content check on the company profile, up to 90 seconds.
+export const maxDuration = 120;
 
 const CARD = "rounded-[10px] border bg-card px-[18px] py-4";
 const TABS = [
@@ -237,8 +239,11 @@ export default async function CampaignDetailPage({
           {state.detail && <p className="text-muted-foreground">{state.detail}</p>}
           {status === "discovery" &&
             (searching ? (
-              // The provider allows about one status read a minute.
-              <AutoRefresh seconds={60} />
+              <>
+                <Working steps={["Searching for matching companies", "Finding the right people"]} />
+                {/* The provider allows about one status read a minute. */}
+                <AutoRefresh seconds={60} />
+              </>
             ) : (
               <>
                 <p className="text-muted-foreground">Nothing is sent during the lead search.</p>

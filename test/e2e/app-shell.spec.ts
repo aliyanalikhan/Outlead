@@ -4,8 +4,8 @@ import { expect, signUpAndVerify, test, uniqueEmail } from "./helpers";
 
 const SECTIONS = ["Leads", "Campaigns", "Inbox", "Analytics", "Billing", "Settings"];
 const BANNER = "Add credits to unlock Outlead";
-// Billing and Analytics do not carry the locked-page banner.
-const NO_BANNER = ["Billing", "Analytics"];
+// Billing, Analytics and Settings do not carry the locked-page banner.
+const NO_BANNER = ["Billing", "Analytics", "Settings"];
 
 const userButton = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(name) });
 
