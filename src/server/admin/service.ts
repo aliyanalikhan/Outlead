@@ -11,6 +11,7 @@ import {
   walletLedger,
   wallets,
 } from "@/db/schema";
+import { priceOf } from "@/server/billing/price";
 import { lockWallet, rebalance } from "@/server/billing/rebalance";
 import { explee } from "@/server/explee/client";
 
@@ -92,8 +93,10 @@ export async function adjustCustomerCredit(
 
   await db.transaction(async (tx) => {
     const { wallet } = await lockWallet(tx, accountId);
-    if (wallet.balanceMicros + amountMicros < 0) {
-      throw new Error("Adjustment would drive balance below zero.");
+    // Reserved credit cannot be removed: the wallet must always cover its holds.
+    if (amountMicros < 0 && wallet.balanceMicros - wallet.heldMicros + amountMicros < 0) {
+      const free = (wallet.balanceMicros - wallet.heldMicros) / 1_000_000;
+      throw new Error(`Only $${free.toFixed(2)} is free to remove; the rest is reserved.`);
     }
     await tx
       .update(wallets)
@@ -120,14 +123,17 @@ export async function setAccountStatus(accountId: string, status: "active" | "su
   });
 }
 
-export async function updateMarkup(action: string, markupBps: number, unitCostMicros: number) {
-  if (!Number.isInteger(markupBps) || markupBps < 0) throw new Error("Invalid markup.");
-  const customerUnitPriceMicros = Math.round((unitCostMicros * (10_000 + markupBps)) / 10_000);
+/** Adds a price row at the current provider cost; the cost never comes from the form. */
+export async function updateMarkup(action: string, markupBps: number) {
+  if (!Number.isInteger(markupBps) || markupBps < 0 || markupBps > 100_000) {
+    throw new Error("Markup must be between 0% and 1000%.");
+  }
+  const { expleeUnitCostMicros } = await priceOf(action);
   await db.insert(priceBook).values({
     action,
     effectiveFrom: new Date(),
-    expleeUnitCostMicros: unitCostMicros,
+    expleeUnitCostMicros,
     markupBps,
-    customerUnitPriceMicros,
+    customerUnitPriceMicros: Math.round((expleeUnitCostMicros * (10_000 + markupBps)) / 10_000),
   });
 }

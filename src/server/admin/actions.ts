@@ -11,6 +11,8 @@ export async function adjustCreditAction(_prev: AdminFormState, formData: FormDa
   const accountId = String(formData.get("accountId") ?? "");
   const dollars = Number(formData.get("dollars") ?? 0);
   const reason = String(formData.get("reason") ?? "");
+  // A cap against typos such as an extra zero.
+  if (!(Math.abs(dollars) <= 10_000)) return { error: "Enter an amount up to $10,000." };
   try {
     await adjustCustomerCredit(accountId, Math.round(dollars * 1_000_000), reason, owner.email);
     revalidatePath("/app/admin");
@@ -31,10 +33,11 @@ export async function toggleAccountStatusAction(formData: FormData) {
 export async function updateMarkupAction(_prev: AdminFormState, formData: FormData): Promise<AdminFormState> {
   await requireOwner();
   const action = String(formData.get("action") ?? "");
-  const markupBps = Number(formData.get("markupBps") ?? 0);
-  const unitCostMicros = Number(formData.get("unitCostMicros") ?? 0);
+  const percent = String(formData.get("percent") ?? "").trim();
+  // Number("") is 0, which would silently remove the markup.
+  if (!percent) return { error: "Enter a markup percentage." };
   try {
-    await updateMarkup(action, markupBps, unitCostMicros);
+    await updateMarkup(action, Math.round(Number(percent) * 100));
     revalidatePath("/app/admin");
     return { ok: true };
   } catch (error) {

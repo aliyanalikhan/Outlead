@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CreditForm, MarkupForm } from "@/components/admin/forms";
 import { PageTitle } from "@/components/app-shell/page-title";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,10 +11,16 @@ export const metadata: Metadata = { title: "Admin" };
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const money = (micros: number) => usd.format(micros / 1_000_000);
+// Unit prices can be fractions of a cent.
+const unit = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`;
 
 export default async function AdminPage() {
   await requireOwner();
   const data = await getAdminOverview();
+  // Rows come newest first, so the first one already in effect is the current price of its action.
+  const now = new Date();
+  const current = new Map<string, (typeof data.prices)[number]>();
+  for (const p of data.prices) if (p.effectiveFrom <= now && !current.has(p.action)) current.set(p.action, p);
 
   return (
     <>
@@ -56,8 +63,31 @@ export default async function AdminPage() {
                   {c.status === "active" ? "Suspend" : "Restore"}
                 </Button>
               </form>
+              <CreditForm accountId={c.accountId} email={c.email} />
             </li>
           ))}
+        </ul>
+      </section>
+
+      <section className="mt-6 rounded-[12px] border bg-card p-6">
+        <h2 className="mb-1 text-base font-semibold">Pricing markup</h2>
+        <p className="mb-3 text-sm text-muted-foreground">
+          A change applies to all customers at once. Below about 10%, payment fees can leave you selling at a loss.
+        </p>
+        <ul className="divide-y text-sm">
+          {[...current.values()]
+            .sort((a, b) => a.action.localeCompare(b.action))
+            .map((p) => (
+              <li key={p.action} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div>
+                  <span className="font-medium">{p.action.replaceAll("_", " ")}</span>
+                  <p className="text-xs text-muted-foreground">
+                    Cost {unit(p.expleeUnitCostMicros)} · Customer pays {unit(p.customerUnitPriceMicros)}
+                  </p>
+                </div>
+                <MarkupForm action={p.action} percent={p.markupBps / 100} />
+              </li>
+            ))}
         </ul>
       </section>
     </>
