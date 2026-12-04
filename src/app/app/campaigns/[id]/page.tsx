@@ -12,7 +12,7 @@ import {
   ImportLeadsForm,
   ResumeButton,
 } from "@/components/outreach/campaign-controls";
-import { AutoRefresh } from "@/components/outreach/forms";
+import { AutoRefresh, BudgetForm } from "@/components/outreach/forms";
 import { ReviewPanel } from "@/components/review/review-panel";
 import { SampleEmails } from "@/components/review/sample-emails";
 import { StageTracker } from "@/components/review/stage-tracker";
@@ -247,7 +247,17 @@ export default async function CampaignDetailPage({
             ) : (
               <>
                 <p className="text-muted-foreground">Nothing is sent during the lead search.</p>
-                <FindLeadsButton campaignId={campaign.id} />
+                {(project?.dailyBudgetUsd ?? 0) > 0 ? (
+                  <FindLeadsButton campaignId={campaign.id} />
+                ) : (
+                  <>
+                    <p className="text-muted-foreground">
+                      The search needs a daily budget. We reserve {HOLD_DAYS} days of it from your credit and charge
+                      only for emails sent, after you approve.
+                    </p>
+                    <BudgetForm current={Math.ceil(budget / 1_000_000)} emailsPerDollar={emailsPerDollar(price.customerUnitPriceMicros)} />
+                  </>
+                )}
               </>
             ))}
           <p>

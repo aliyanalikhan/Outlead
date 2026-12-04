@@ -94,7 +94,10 @@ export default async function OverviewPage({
             : first && !onboarding
               ? {
                   title: "Next: find leads.",
-                  text: `Open ${first.name} and start the search. Nothing is sent during it.`,
+                  text:
+                    chosen === 0
+                      ? `Set a daily budget below, then open ${first.name} and start the search.`
+                      : `Open ${first.name} and start the search. Nothing is sent during it.`,
                   label: "Open campaign",
                   href: `/app/campaigns/${first.id}`,
                 }
@@ -138,8 +141,6 @@ export default async function OverviewPage({
         </div>
       )}
 
-      {onboarding && <Onboarding accountId={accountId} campaignIds={live.map((c) => c.id)} />}
-
       {analytics.unavailable && (
         <FormAlert neutral message="We couldn't load your numbers just now. Please refresh in a moment." />
       )}
@@ -161,42 +162,41 @@ export default async function OverviewPage({
             </h2>
             <span className="font-mono text-xs text-muted-foreground">email only</span>
           </div>
-          {project.reviewGate ? (
+          {chosen === 0 && (
             <p className="text-muted-foreground">
-              You set your daily budget when you approve your first campaign. Nothing is sent before that.
+              Set a budget before your first lead search. Nothing is sent until you approve a campaign.
             </p>
-          ) : (
-            <>
-              <p className="text-[44px] font-medium tracking-[-0.045em]">
-                {money(chosen)}
-                <span className="text-sm tracking-normal text-muted-foreground"> / day</span>
-              </p>
-              {/* Rounded up, so saving the shown value keeps the same budget. */}
-              <BudgetForm current={Math.ceil(chosen / 1_000_000)} emailsPerDollar={perDollar} />
-              <dl className="flex flex-col gap-2 border-t pt-3">
-                {[
-                  ["Per day, up to", money(daily)],
-                  ["Available credit", money(available)],
-                  ["Reserved for campaigns", money(project.holdMicros)],
-                ].map(([label, value]) => (
-                  <div key={label} className="flex justify-between gap-2">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="font-mono">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="text-xs text-muted-foreground">
-                We reserve {HOLD_DAYS} days of budget from your credit and charge only for emails sent. The amount you
-                enter is rounded down to the nearest step we can send. If your credit covers less, we lower the daily
-                amount and raise it again after a top-up.{" "}
-                <Link href="/app/billing" className={LINK}>
-                  Top up
-                </Link>
-              </p>
-            </>
           )}
+          <p className="text-[44px] font-medium tracking-[-0.045em]">
+            {money(chosen)}
+            <span className="text-sm tracking-normal text-muted-foreground"> / day</span>
+          </p>
+          {/* Rounded up, so saving the shown value keeps the same budget. */}
+          <BudgetForm current={Math.ceil(chosen / 1_000_000)} emailsPerDollar={perDollar} />
+          <dl className="flex flex-col gap-2 border-t pt-3">
+            {[
+              ["Per day, up to", money(daily)],
+              ["Available credit", money(available)],
+              ["Reserved for campaigns", money(project.holdMicros)],
+            ].map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-2">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="font-mono">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-xs text-muted-foreground">
+            We reserve {HOLD_DAYS} days of budget from your credit and charge only for emails sent. The amount you
+            enter is rounded down to the nearest step we can send. If your credit covers less, we lower the daily
+            amount and raise it again after a top-up.{" "}
+            <Link href="/app/billing" className={LINK}>
+              Top up
+            </Link>
+          </p>
         </section>
       </div>
+
+      {onboarding && <Onboarding accountId={accountId} campaignIds={live.map((c) => c.id)} />}
 
       {campaigns ? (
         <CampaignTable campaigns={campaigns} stats={analytics.campaigns} show={sp.show} href={(show) => `/app?range=${range}&show=${show}`} />

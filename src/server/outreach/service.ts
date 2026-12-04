@@ -232,18 +232,20 @@ export async function setDailyBudget(accountId: string, dollars: number, now = n
       .from(expleeProjects)
       .where(and(eq(expleeProjects.accountId, accountId), eq(expleeProjects.status, "ready")));
     if (!row?.expleeProjectId) throw new OutreachError("Your project is not ready yet.");
-    if (row.reviewGate) throw new OutreachError("Approve your first campaign to set your daily budget.");
     // A raise needs its whole reservation from free credit. Lowering never needs credit.
     const extra = HOLD_DAYS * priced(usd, bps) - row.holdMicros;
     if (usd > row.chosenBudgetUsd && extra > wallet.balanceMicros - wallet.heldMicros) {
       throw new InsufficientCredits();
     }
-    await tx.update(expleeProjects).set({ chosenBudgetUsd: usd }).where(eq(expleeProjects.id, row.id));
+    // Choosing a budget opens the gate. Sending still needs an approval of each campaign.
+    await tx.update(expleeProjects).set({ chosenBudgetUsd: usd, reviewGate: false }).where(eq(expleeProjects.id, row.id));
     await rebalance(tx, accountId);
     return row;
   });
 
   try {
+    // The first budget: Auto-manage must be off at the provider before any money is, or it approves on its own.
+    if (project.reviewGate && !project.autoManage) await patchAutopilot(project.expleeProjectId!, false);
     await pushProject(project.id, now);
   } catch (error) {
     // A refused raise is taken back. A lowering is kept, so the next sync re-sends it.
@@ -252,7 +254,7 @@ export async function setDailyBudget(accountId: string, dollars: number, now = n
         await lockWallet(tx, accountId);
         await tx
           .update(expleeProjects)
-          .set({ chosenBudgetUsd: project.chosenBudgetUsd })
+          .set({ chosenBudgetUsd: project.chosenBudgetUsd, reviewGate: project.reviewGate })
           .where(and(eq(expleeProjects.id, project.id), eq(expleeProjects.chosenBudgetUsd, usd)));
         await rebalance(tx, accountId);
       });

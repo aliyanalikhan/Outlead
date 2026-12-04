@@ -8,7 +8,6 @@ import { GatewayError } from "@/server/gateway/errors";
 import {
   createProject,
   dailyPriceMicros,
-  OutreachError,
   projectFor,
   setDailyBudget,
   syncOutreach,
@@ -85,13 +84,18 @@ const reviewRow = async () =>
   (await pool.query("select approved_at from campaign_reviews where explee_campaign_id = 101")).rows[0];
 
 describe("review gate", () => {
-  it("keeps a gated project at budget 0 and refuses a budget change", async () => {
+  it("keeps a new project at budget 0 until the customer sets one, which sends nothing by itself", async () => {
     await ready(100);
     expect((await projectFor(accountId))!.reviewGate).toBe(true);
-    await expect(setDailyBudget(accountId, 12)).rejects.toBeInstanceOf(OutreachError);
-    expect(budgetPatches()).toEqual([]);
     expect(fake.budget).toBe(0);
     expect(await wallet()).toEqual([usd(100), 0]);
+    await setDailyBudget(accountId, 12);
+    expect(writes().map((c) => c.path.split("/").at(-1))).toEqual(["autopilot", "budget"]);
+    expect(writes()[0].body).toEqual({ autopilot_enabled: false });
+    expect(fake.budget).toBe(10);
+    expect(await wallet()).toEqual([usd(100), 3 * (await dailyPriceMicros(10))]);
+    expect((await projectFor(accountId))!.reviewGate).toBe(false);
+    expect(await reviewRow()).toBeUndefined();
   });
 
   it("approves through the wallet reservation, in order", async () => {
