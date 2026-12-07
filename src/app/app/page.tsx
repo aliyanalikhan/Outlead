@@ -14,7 +14,7 @@ import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
 import { accounts, wallets } from "@/db/schema";
 import { emailsPerDollar } from "@/lib/review";
-import { getCustomerAnalytics, getDailySpend } from "@/server/analytics/service";
+import { getCustomerAnalytics, getDailySpend, getDeliveredRate } from "@/server/analytics/service";
 import { priceOf } from "@/server/billing/charge";
 import { HOLD_DAYS } from "@/server/billing/rebalance";
 import { listCampaigns } from "@/server/gateway";
@@ -64,6 +64,7 @@ export default async function OverviewPage({
     getDailySpend(accountId),
     db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId)),
   ]);
+  const delivered = await getDeliveredRate(accountId, range, analytics.campaigns);
   const daily = await dailyPriceMicros(project.dailyBudgetUsd);
   const chosen = await dailyPriceMicros(project.chosenBudgetUsd);
   const perDollar = emailsPerDollar((await priceOf("email_send")).customerUnitPriceMicros);
@@ -147,6 +148,7 @@ export default async function OverviewPage({
       <KpiStrip
         items={[
           ["Emails sent", analytics.emailsSent.toLocaleString("en-US")],
+          ["Delivered rate", delivered === null ? "—" : `${delivered.toFixed(1)}%`],
           ["Replies", analytics.replies.toLocaleString("en-US")],
           ["Reply rate", `${analytics.replyRate.toFixed(1)}%`],
           ["Hot leads", analytics.hotLeads.toLocaleString("en-US")],

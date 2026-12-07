@@ -193,6 +193,7 @@ const cases: Record<keyof typeof gateway, () => Promise<unknown>> = {
   },
   getCampaign: () => gateway.getCampaign(accountA, 202),
   listCampaignLeads: () => gateway.listCampaignLeads(accountA, 202),
+  countBouncedLeads: () => gateway.countBouncedLeads(accountA, 202, null),
   listInbox: () => gateway.listInbox(accountA, 202),
   getThread: () => gateway.getThread(accountA, 202, "p1"),
   getAttachment: () => gateway.getAttachment(accountA, 202, "p1", "att1"),
@@ -394,6 +395,25 @@ describe("review gateway reads", () => {
     expect(res).toMatchObject({ emailsSent: 30, replies: 3, hotLeads: 2, replyRatePct: 10, autoReplies: 1 });
     expect(res.campaigns.map((c) => c.campaignId)).toEqual([101, 102]);
     expect(res.campaigns[0]).toMatchObject({ emailsSent: 20, status: "outreach", leadsPoolTotal: 100, collectedLeadsTotal: 120, leadsPoolUsed: 20 });
+  });
+
+  it("counts bounced leads in the window, for own campaigns only", async () => {
+    const base = provider.getMockImplementation()!;
+    provider.mockImplementation(async (input, init) =>
+      String(input).includes("/campaigns/101/leads?")
+        ? Response.json({
+            leads: [
+              { person_id: "1", bounced: true, last_sent_at: "2030-01-05T10:00:00Z" },
+              { person_id: "2", bounced: true, last_sent_at: "2029-01-01T10:00:00Z" },
+              { person_id: "3", bounced: false, last_sent_at: "2030-01-05T10:00:00Z" },
+            ],
+            has_more: false,
+          })
+        : base(input, init),
+    );
+    expect(await gateway.countBouncedLeads(accountA, 101, null)).toBe(2);
+    expect(await gateway.countBouncedLeads(accountA, 101, new Date("2030-01-01"))).toBe(1);
+    await expect(gateway.countBouncedLeads(accountA, 202, null)).rejects.toBeInstanceOf(NotFound);
   });
 
   it("composes the review once, records first sight once and survives a failed preview", async () => {

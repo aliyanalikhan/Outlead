@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { expleeProjects, outreachSpend, walletLedger } from "@/db/schema";
-import { getCampaignAnalytics, type AnalyticsWindow } from "@/server/gateway";
+import { countBouncedLeads, getCampaignAnalytics, type AnalyticsWindow } from "@/server/gateway";
 
 function sinceDate(window: AnalyticsWindow): Date | null {
   if (window === "all") return null;
@@ -57,6 +57,26 @@ export async function getCustomerAnalytics(accountId: string, window: AnalyticsW
     dataSpendMicros: Number(usageRow?.spent ?? 0),
     campaigns: metrics.campaigns,
   };
+}
+
+/** Percent of sent emails that did not bounce. Null when nothing was sent or the provider can't say. */
+export async function getDeliveredRate(
+  accountId: string,
+  window: AnalyticsWindow,
+  campaigns: { campaignId: number; emailsSent: number }[],
+) {
+  let sent = 0;
+  let bounced = 0;
+  try {
+    // One at a time: the provider limits concurrent heavy reads.
+    for (const c of campaigns.filter((c) => c.emailsSent > 0)) {
+      sent += c.emailsSent;
+      bounced += await countBouncedLeads(accountId, c.campaignId, sinceDate(window));
+    }
+  } catch {
+    return null;
+  }
+  return sent > 0 ? (Math.max(0, sent - bounced) / sent) * 100 : null;
 }
 
 /** Outreach credit charged per UTC day, oldest first, with quiet days as zero. */

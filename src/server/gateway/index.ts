@@ -230,6 +230,25 @@ export async function listCampaignLeads(
   };
 }
 
+/** Leads whose latest email, sent since `since`, bounced. The provider has no total for this. */
+export async function countBouncedLeads(accountId: string, campaignId: number, since: Date | null) {
+  await ownCampaign(accountId, campaignId);
+  let bounced = 0;
+  for (let offset = 0, more = true; more; offset += 5000) {
+    // shortcut: reads every emailed lead on each visit; store bounces once campaigns pass a few thousand leads.
+    const res = await upstream(accountId, () =>
+      explee<{ leads?: UpstreamContacted[]; has_more?: boolean }>(
+        `/autogtm/campaigns/${campaignId}/leads?limit=5000&offset=${offset}`,
+      ),
+    );
+    bounced += (res.leads ?? []).filter(
+      (l) => l.bounced && (!since || new Date(l.last_sent_at ?? 0) >= since),
+    ).length;
+    more = res.has_more === true;
+  }
+  return bounced;
+}
+
 type UpstreamContact = {
   person_id?: string | null;
   campaign_id?: number | null;
