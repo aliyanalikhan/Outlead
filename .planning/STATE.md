@@ -125,3 +125,4 @@ Resume file: None
 | 2026-12-04 | Onboarding after analysis, campaign controls, email page error | quick/20261204-onboarding-feedback |
 | 2026-12-08 | New campaign button and form | quick/20261208-new-campaign |
 | 2026-12-08 | Provider minimum daily budget | quick/20261208-min-budget |
+| 2026-12-08 | Reserved credit shown under Credit | quick/20261208-reserved-credit |

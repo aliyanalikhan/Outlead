@@ -28,6 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ]);
   const availableMicros = Math.max(0, (wallet?.balanceMicros ?? 0) - (wallet?.heldMicros ?? 0));
   const creditLabel = usd.format(availableMicros / 1_000_000);
+  const reservedLabel = wallet?.heldMicros ? usd.format(wallet.heldMicros / 1_000_000) : undefined;
   // Cosmetic only: each feature page and the gateway still enforce credit and tenant checks.
   const unlocked = availableMicros > 0 || Boolean(project);
   // Only a shortcut list in the sidebar: any failed read just leaves it out.
@@ -43,10 +44,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         unlocked={unlocked}
         domain={project?.domain ?? null}
         creditLabel={creditLabel}
+        reservedLabel={reservedLabel}
         campaigns={campaigns}
       />
       <SidebarInset className="min-w-0">
-        <MobileTopBar creditLabel={creditLabel} />
+        <MobileTopBar creditLabel={creditLabel} reservedLabel={reservedLabel} />
         <TopBar domain={project?.domain ?? null} campaigns={campaigns} />
         <div className="w-full p-4 pb-16 text-[13.5px] md:p-7 md:pb-16">
           {account?.status === "suspended" && (

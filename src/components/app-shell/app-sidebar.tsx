@@ -25,6 +25,7 @@ export function AppSidebar({
   unlocked,
   domain,
   creditLabel,
+  reservedLabel,
   campaigns,
 }: {
   name: string;
@@ -32,6 +33,7 @@ export function AppSidebar({
   unlocked: boolean;
   domain: string | null;
   creditLabel: string;
+  reservedLabel?: string;
   campaigns: { id: number; name: string }[];
 }) {
   const pathname = usePathname();
@@ -89,6 +91,9 @@ export function AppSidebar({
       <SidebarFooter className="gap-3 p-3">
         <div className="rounded-lg border bg-card p-3">
           <p className="font-mono text-xs tabular-nums">{`Credit: ${creditLabel}`}</p>
+          {reservedLabel && (
+            <p className="mt-1 font-mono text-xs text-muted-foreground tabular-nums">{`Reserved: ${reservedLabel}`}</p>
+          )}
           <Link href="/app/billing" onClick={close} className="mt-2 inline-block text-xs font-medium hover:underline">
             {TOPUP_ENABLED ? "Top up →" : "View balance →"}
           </Link>
