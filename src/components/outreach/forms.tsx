@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState } from "react";
 import { Field, fieldProps, FormAlert, SubmitButton } from "@/components/auth/auth-ui";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { estimateSentence } from "@/lib/review";
-import { createProjectAction, setBudgetAction } from "@/server/outreach/actions";
+import { createCampaignAction, createProjectAction, setBudgetAction } from "@/server/outreach/actions";
 
 export function ProjectForm({ notice }: { notice?: string }) {
   const [state, action, pending] = useActionState(createProjectAction, {});
@@ -26,6 +27,44 @@ export function ProjectForm({ notice }: { notice?: string }) {
         />
       </Field>
       <SubmitButton pending={pending} label="Create project" busy="Creating…" />
+    </form>
+  );
+}
+
+export function NewCampaignForm() {
+  const [state, action, pending] = useActionState(createCampaignAction, {});
+  return (
+    <form action={action} className="flex max-w-[560px] flex-col gap-4 rounded-[12px] border bg-card p-6">
+      <FormAlert message={state.error ?? ""} />
+      <Field id="name" label="Campaign name" helper="Describe the audience. We draft the targeting from it.">
+        <Input
+          {...fieldProps("name", undefined, true)}
+          placeholder="Logistics companies in Germany"
+          maxLength={80}
+          defaultValue={state.fields?.name}
+          required
+        />
+      </Field>
+      <Field id="target_role" label="Who to reach (optional)">
+        <Input
+          {...fieldProps("target_role")}
+          placeholder="Head of Operations"
+          maxLength={2000}
+          defaultValue={state.fields?.target_role}
+        />
+      </Field>
+      <Field id="target_geography" label="Where (optional)">
+        <Input
+          {...fieldProps("target_geography")}
+          placeholder="Germany, Austria"
+          maxLength={2000}
+          defaultValue={state.fields?.target_geography}
+        />
+      </Field>
+      <Field id="offer" label="What you offer them (optional)">
+        <Textarea id="offer" name="offer" rows={4} maxLength={2000} defaultValue={state.fields?.offer} />
+      </Field>
+      <SubmitButton pending={pending} label="Create campaign" busy="Creating… this can take a minute" />
     </form>
   );
 }

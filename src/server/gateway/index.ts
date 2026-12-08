@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { cache } from "react";
 import { z } from "zod";
@@ -97,6 +98,33 @@ export async function listCampaigns(accountId: string) {
     status: code(c.status),
     dailyCapMicros: c.dailyCapMicros,
   }));
+}
+
+const optionalText = (max: number) =>
+  z.string().trim().max(max).transform((v) => v || undefined).optional();
+const newCampaignSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  offer: optionalText(2000),
+  target_role: optionalText(2000),
+  target_geography: optionalText(2000),
+});
+
+/** Creating is free and sends nothing: the campaign starts as a draft, before its lead search. */
+export async function createCampaign(accountId: string, input: unknown) {
+  const parsed = newCampaignSchema.safeParse(input);
+  if (!parsed.success) throw new GatewayError("Enter a campaign name of up to 80 characters.");
+  const project = await ownProject(accountId);
+  await requireActive(accountId);
+  if (!(await hit(`campaign-create:${accountId}`, 5, 3600))) {
+    throw new GatewayError("You've created several campaigns just now. Please try again in an hour.");
+  }
+  const body = { project_id: Number(project.expleeProjectId), ...parsed.data };
+  // The same request again returns the first campaign, so a retry after a timeout makes no duplicate.
+  const key = createHash("sha256").update(JSON.stringify(body)).digest("hex");
+  const created = await upstream(accountId, () =>
+    explee<{ id: number }>("/autogtm/campaigns", body, "POST", 50_000, { "Idempotency-Key": key }),
+  );
+  return created.id;
 }
 
 type UpstreamDefinition = {

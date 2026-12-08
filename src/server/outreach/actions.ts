@@ -1,10 +1,12 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { applyProfile } from "@/server/setup/apply-profile";
 import {
   approveCampaign,
   campaignAction,
+  createCampaign,
   importCampaignLeads,
   resumeCampaign,
   startSearch,
@@ -25,6 +27,25 @@ export async function createProjectAction(_prev: FormState, formData: FormData):
     "/app",
     "/app/campaigns",
   ]);
+}
+
+export type NewCampaignState = FormState & { fields?: Record<string, string> };
+
+export async function createCampaignAction(_prev: NewCampaignState, formData: FormData): Promise<NewCampaignState> {
+  const fields = Object.fromEntries(
+    ["name", "offer", "target_role", "target_geography"].map((k) => [k, String(formData.get(k) ?? "")]),
+  );
+  let id = 0;
+  const res = await runAction(
+    "",
+    async (accountId) => {
+      id = await createCampaign(accountId, fields);
+    },
+    ["/app", "/app/campaigns"],
+  );
+  // Outside runAction, which would catch the redirect.
+  if (id) redirect(`/app/campaigns/${id}`);
+  return { ...res, fields };
 }
 
 export async function setBudgetAction(_prev: FormState, formData: FormData): Promise<FormState> {

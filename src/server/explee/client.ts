@@ -19,6 +19,7 @@ export async function explee<T>(
   body?: unknown,
   method = body === undefined ? "GET" : "POST",
   timeoutMs = 50_000,
+  headers: Record<string, string> = {},
 ): Promise<T> {
   const key = process.env.EXPLEE_API_KEY;
   if (!key) throw new ProviderError("EXPLEE_API_KEY is not set", false);
@@ -28,7 +29,7 @@ export async function explee<T>(
   try {
     response = await fetch(url, {
       method,
-      headers: { "X-API-Key": key, "Content-Type": "application/json" },
+      headers: { ...headers, "X-API-Key": key, "Content-Type": "application/json" },
       body: JSON.stringify(body),
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),

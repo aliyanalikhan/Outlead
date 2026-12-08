@@ -191,6 +191,12 @@ const cases: Record<keyof typeof gateway, () => Promise<unknown>> = {
     expect(list.map((c) => c.id)).toEqual([101, 102, 103, 104]);
     throw new NotFound();
   },
+  createCampaign: async () => {
+    // Account B's project id from the browser is ignored.
+    await gateway.createCampaign(accountA, { name: "X", project_id: 999 });
+    expect(calls.map((c) => (c.body as { project_id: number }).project_id)).toEqual([7]);
+    throw new NotFound();
+  },
   getCampaign: () => gateway.getCampaign(accountA, 202),
   listCampaignLeads: () => gateway.listCampaignLeads(accountA, 202),
   countBouncedLeads: () => gateway.countBouncedLeads(accountA, 202, null),
@@ -323,6 +329,25 @@ describe("gateway operations", () => {
 const writes = () => calls.filter((c) => c.method !== "GET");
 const review = async (id: number) =>
   (await pool.query("select first_seen_at, approved_at from campaign_reviews where explee_campaign_id = $1", [id])).rows;
+
+describe("new campaign", () => {
+  it("creates in the caller's own project, with a retry key", async () => {
+    provider.mockResolvedValueOnce(Response.json({ id: 555 }, { status: 201 }));
+    // A project id from the browser is dropped.
+    expect(await gateway.createCampaign(accountA, { name: " Hotels ", offer: "", project_id: 999 })).toBe(555);
+    const [url, init] = provider.mock.calls[0];
+    expect(String(url)).toMatch(/\/autogtm\/campaigns$/);
+    expect(JSON.parse(String(init!.body))).toEqual({ project_id: 7, name: "Hotels" });
+    expect(new Headers(init!.headers).get("Idempotency-Key")).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("refuses a blank name or a suspended account before calling the provider", async () => {
+    await expect(gateway.createCampaign(accountA, { name: "  " })).rejects.toThrow(GatewayError);
+    await pool.query("update accounts set status = 'suspended' where id = $1", [accountA]);
+    await expect(gateway.createCampaign(accountA, { name: "Hotels" })).rejects.toThrow(AccountSuspended);
+    expect(provider).not.toHaveBeenCalled();
+  });
+});
 
 describe("review gateway reads", () => {
   it("returns state copy and known actions only, never provider text", async () => {

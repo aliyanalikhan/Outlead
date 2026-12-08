@@ -54,19 +54,24 @@ export function CampaignTable({
           Campaigns
           <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-normal">{campaigns.length}</span>
         </h2>
-        <nav aria-label="Campaign filter" className="flex gap-1 text-[12.5px]">
-          {FILTERS.map(([key, label]) => (
-            <Link
-              key={key}
-              href={href(key)}
-              scroll={false}
-              aria-current={key === filter ? "true" : undefined}
-              className={cn("rounded-md px-2.5 py-1", key === filter ? "bg-muted font-medium" : "text-muted-foreground")}
-            >
-              {label}
-            </Link>
-          ))}
-        </nav>
+        <div className="flex flex-wrap items-center gap-3">
+          <nav aria-label="Campaign filter" className="flex gap-1 text-[12.5px]">
+            {FILTERS.map(([key, label]) => (
+              <Link
+                key={key}
+                href={href(key)}
+                scroll={false}
+                aria-current={key === filter ? "true" : undefined}
+                className={cn("rounded-md px-2.5 py-1", key === filter ? "bg-muted font-medium" : "text-muted-foreground")}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <Link href="/app/campaigns/new" className="rounded-[7px] bg-foreground px-3.5 py-2 font-medium text-background">
+            New campaign
+          </Link>
+        </div>
       </div>
       {rows.length === 0 ? (
         <p className="border-t px-[18px] py-4 text-muted-foreground">
