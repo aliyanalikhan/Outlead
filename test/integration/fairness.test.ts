@@ -160,7 +160,7 @@ describe("tenant fairness and provider limits", () => {
     });
 
     await syncOutreach(accountA);
-    await setDailyBudget(accountA, 6);
+    await setDailyBudget(accountA, 12);
     await setDailyBudget(accountA, 0);
     await setAutoManage(accountA, false);
 

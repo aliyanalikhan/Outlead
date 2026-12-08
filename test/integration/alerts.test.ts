@@ -50,11 +50,11 @@ beforeEach(async () => {
 });
 
 describe("low-credit alerts", () => {
-  const addProject = async () => {
+  const addProject = async (usd = 10) => {
     await pool.query(
       `insert into explee_projects (account_id, domain, status, explee_project_id, chosen_budget_usd, daily_budget_usd, upstream_budget_usd)
-       values ($1, 'acme.com', 'ready', 7, 10, 10, 10)`,
-      [accountId],
+       values ($1, 'acme.com', 'ready', 7, $2, $2, $2)`,
+      [accountId, usd],
     );
   };
 
@@ -73,8 +73,9 @@ describe("low-credit alerts", () => {
   });
 
   it("queues levels 2 and 3, re-arms on recovery, and warns again on drop", async () => {
-    await addProject();
-    await setBalance(20_000_000);
+    // Level 2 needs room between the chosen budget and the provider's smallest one.
+    await addProject(20);
+    await setBalance(40_000_000);
     await runRebalance();
     expect(await jobLevels()).toEqual([2]);
 
@@ -89,7 +90,7 @@ describe("low-credit alerts", () => {
     await runRebalance();
     expect(await jobLevels()).toEqual([2, 3]);
 
-    await setBalance(20_000_000);
+    await setBalance(40_000_000);
     await runRebalance();
     expect(await jobLevels()).toEqual([2, 3, 2]);
   });

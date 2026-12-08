@@ -98,6 +98,12 @@ describe("review gate", () => {
     expect(await reviewRow()).toBeUndefined();
   });
 
+  it("refuses a budget below the provider's minimum before any write", async () => {
+    await ready(100);
+    await expect(setDailyBudget(accountId, 11)).rejects.toThrow("smallest daily budget is $12");
+    expect(writes()).toEqual([]);
+  });
+
   it("approves through the wallet reservation, in order", async () => {
     await ready(100);
     await approveCampaign(accountId, 101, 12);

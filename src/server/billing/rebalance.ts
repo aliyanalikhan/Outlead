@@ -11,6 +11,10 @@ export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // shortcut: 3 days survives one missed daily cron; sync hourly (Vercel Pro) and this can drop to 2.
 export const HOLD_DAYS = 3;
 
+/** The provider refuses a daily budget between 0 and this, in its own dollars. */
+export const MIN_BUDGET_USD = 10;
+const sendable = (usd: number) => (usd >= MIN_BUDGET_USD ? usd : 0);
+
 /** Customer price of upstream dollars. */
 export const priced = (usd: number, markupBps: number) => customerMicros(usd * 100, markupBps);
 
@@ -65,7 +69,7 @@ export async function rebalance(tx: Tx, accountId: string): Promise<void> {
   const bps = chosen > 0 ? (await priceOf("email_send", tx)).markupBps : 0;
   // The largest whole upstream dollar the free credit covers, never above the customer's choice.
   const effective =
-    active && chosen > 0 ? Math.min(chosen, Math.floor(free / (HOLD_DAYS * priced(1, bps)))) : 0;
+    active && chosen > 0 ? sendable(Math.min(chosen, Math.floor(free / (HOLD_DAYS * priced(1, bps))))) : 0;
 
   // The old reservation stays while the provider may still be spending at a higher budget.
   const keep =
@@ -82,7 +86,7 @@ export async function rebalance(tx: Tx, accountId: string): Promise<void> {
   let creditAlertLevel = wallet.creditAlertLevel;
   if (active) {
     const threshold = chosen > 0 ? 7 * priced(chosen, bps) : 10_000_000;
-    const coverable = chosen > 0 ? Math.min(chosen, Math.floor(balance / (HOLD_DAYS * priced(1, bps)))) : 0;
+    const coverable = chosen > 0 ? sendable(Math.min(chosen, Math.floor(balance / (HOLD_DAYS * priced(1, bps))))) : 0;
     const level = coverable < chosen ? (coverable === 0 ? 3 : 2) : balance < threshold ? 1 : 0;
     if (level > wallet.creditAlertLevel) {
       await enqueue("email.credit", { accountId, level }, {}, tx);

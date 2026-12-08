@@ -23,7 +23,7 @@ import { wallets } from "@/db/schema";
 import { emailsPerDollar, reviewDeadline, stageIndex } from "@/lib/review";
 import { getCustomerAnalytics } from "@/server/analytics/service";
 import { Busy, priceOf } from "@/server/billing/charge";
-import { HOLD_DAYS } from "@/server/billing/rebalance";
+import { HOLD_DAYS, MIN_BUDGET_USD } from "@/server/billing/rebalance";
 import { getCampaignReview, listCampaignLeads } from "@/server/gateway";
 import { GatewayError, NotFound } from "@/server/gateway/errors";
 import { dailyPriceMicros, projectFor } from "@/server/outreach/service";
@@ -252,8 +252,8 @@ export default async function CampaignDetailPage({
                 ) : (
                   <>
                     <p className="text-muted-foreground">
-                      The search needs a daily budget. We reserve {HOLD_DAYS} days of it from your credit and charge
-                      only for emails sent, after you approve.
+                      The search needs a daily budget of at least ${Math.ceil((await dailyPriceMicros(MIN_BUDGET_USD)) / 1e6)}. We
+                      reserve {HOLD_DAYS} days of it from your credit and charge only for emails sent, after you approve.
                     </p>
                     <BudgetForm current={Math.ceil(budget / 1_000_000)} emailsPerDollar={emailsPerDollar(price.customerUnitPriceMicros)} />
                   </>

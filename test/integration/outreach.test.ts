@@ -250,11 +250,11 @@ describe("daily budget", () => {
 
   it("keeps the lowered choice when the provider refuses a lowering", async () => {
     await ready();
-    await setDailyBudget(accountId, 12, DAY(1));
+    await setDailyBudget(accountId, 24, DAY(1));
     upstream.refuse = 409;
-    await expect(setDailyBudget(accountId, 6, DAY(1))).rejects.toThrow("409");
-    expect(await budgets()).toEqual([5, 5, 10]);
-    expect(await wallet()).toEqual([100, 36]);
+    await expect(setDailyBudget(accountId, 12, DAY(1))).rejects.toThrow("409");
+    expect(await budgets()).toEqual([10, 10, 20]);
+    expect(await wallet()).toEqual([100, 72]);
   });
 
   it("charges each day's spend once, with the markup", async () => {
@@ -272,42 +272,42 @@ describe("daily budget", () => {
   });
 
   it("shrinks the budget to what the credit covers", async () => {
-    await ready(40);
-    await setDailyBudget(accountId, 12, DAY(1));
-    upstream.spend = { "2030-01-01": 5 };
+    await ready(80);
+    await setDailyBudget(accountId, 24, DAY(1));
+    upstream.spend = { "2030-01-01": 20 };
     await syncOutreach(accountId, DAY(1));
-    expect(await wallet()).toEqual([34, 32.4]);
-    expect(await budgets()).toEqual([9, 10, 9]);
-    expect(upstream.budget).toBe(9);
+    expect(await wallet()).toEqual([56, 54]);
+    expect(await budgets()).toEqual([15, 20, 15]);
+    expect(upstream.budget).toBe(15);
     // Late spend of the same day still comes out of the reservation.
-    upstream.spend = { "2030-01-01": 10 };
+    upstream.spend = { "2030-01-01": 30 };
     await syncOutreach(accountId, DAY(2, 3));
-    expect(await wallet()).toEqual([28, 26.4]);
-    expect(upstream.budget).toBe(7);
+    expect(await wallet()).toEqual([44, 43.2]);
+    expect(upstream.budget).toBe(12);
   });
 
-  it("stops only when the smallest budget is not covered", async () => {
-    await ready(40);
-    await setDailyBudget(accountId, 12, DAY(1));
-    upstream.spend = { "2030-01-01": 30 };
+  it("stops only when the provider's smallest budget is not covered", async () => {
+    await ready(80);
+    await setDailyBudget(accountId, 24, DAY(1));
+    upstream.spend = { "2030-01-01": 36 };
     await syncOutreach(accountId, DAY(1));
-    expect(await wallet()).toEqual([4, 3.6]);
-    expect(upstream.budget).toBe(1);
-    upstream.spend = { "2030-01-01": 31 };
+    expect(await wallet()).toEqual([36.8, 36]);
+    expect(upstream.budget).toBe(10);
+    upstream.spend = { "2030-01-01": 37 };
     await syncOutreach(accountId, DAY(1));
-    expect(await wallet()).toEqual([2.8, 2.4]);
+    expect(await wallet()).toEqual([35.6, 34.8]);
     expect(upstream.budget).toBe(0);
     await syncOutreach(accountId, DAY(3, 3));
-    expect(await wallet()).toEqual([2.8, 0]);
+    expect(await wallet()).toEqual([35.6, 0]);
   });
 
   it("never raises a budget the customer lowered or set to 0", async () => {
     await ready();
+    await setDailyBudget(accountId, 24, DAY(1));
     await setDailyBudget(accountId, 12, DAY(1));
-    await setDailyBudget(accountId, 6, DAY(1));
     await fund(500);
     await syncOutreach(accountId, DAY(2, 3));
-    expect(upstream.budget).toBe(5);
+    expect(upstream.budget).toBe(10);
     await setDailyBudget(accountId, 0, DAY(2));
     await fund(900);
     await syncOutreach(accountId, DAY(4, 3));
@@ -352,7 +352,7 @@ describe("daily budget", () => {
     await syncOutreach(accountId, DAY(1));
     expect(upstream.budget).toBe(0);
     expect(await budgets()).toEqual([0, 10, 0]);
-    await expect(setDailyBudget(accountId, 6, DAY(1))).rejects.toBeInstanceOf(AccountSuspended);
+    await expect(setDailyBudget(accountId, 12, DAY(1))).rejects.toBeInstanceOf(AccountSuspended);
     await expect(setDailyBudget(accountId, 0, DAY(1))).rejects.toBeInstanceOf(AccountSuspended);
     await expect(createProject(accountId, "other.com")).rejects.toBeInstanceOf(AccountSuspended);
     expect(await budgets()).toEqual([0, 10, 0]);
@@ -623,16 +623,16 @@ describe("top-up", () => {
 
   it("pays a recorded debt before sizing the budget", async () => {
     await stopped();
-    await pool.query("update wallets set debt_micros = $1", [usd(40)]);
+    await pool.query("update wallets set debt_micros = $1", [usd(10)]);
     await deliver();
-    await sent(2);
-    expect(await budgets()).toEqual([2, 10, 2]);
-    expect(await wallet()).toEqual([10, 7.2]);
+    await sent(10);
+    expect(await budgets()).toEqual([10, 10, 10]);
+    expect(await wallet()).toEqual([40, 36]);
     const { rows } = await pool.query(
       `select w.debt_micros, l.amount_micros from wallets w join wallet_ledger l using (account_id)
         where l.entry_type = 'adjustment' and l.ref_type = 'debt'`,
     );
-    expect(rows).toEqual([{ debt_micros: "0", amount_micros: "-40000000" }]);
+    expect(rows).toEqual([{ debt_micros: "0", amount_micros: "-10000000" }]);
   });
 
   it("credits a suspended account and keeps its budget at 0", async () => {

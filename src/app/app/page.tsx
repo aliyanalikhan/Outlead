@@ -16,7 +16,7 @@ import { accounts, wallets } from "@/db/schema";
 import { emailsPerDollar } from "@/lib/review";
 import { getCustomerAnalytics, getDailySpend, getDeliveredRate } from "@/server/analytics/service";
 import { priceOf } from "@/server/billing/charge";
-import { HOLD_DAYS } from "@/server/billing/rebalance";
+import { HOLD_DAYS, MIN_BUDGET_USD } from "@/server/billing/rebalance";
 import { listCampaigns } from "@/server/gateway";
 import { dailyPriceMicros, projectFor } from "@/server/outreach/service";
 import { syncOnVisit } from "@/server/outreach/visit";
@@ -67,6 +67,7 @@ export default async function OverviewPage({
   const delivered = await getDeliveredRate(accountId, range, analytics.campaigns);
   const daily = await dailyPriceMicros(project.dailyBudgetUsd);
   const chosen = await dailyPriceMicros(project.chosenBudgetUsd);
+  const minimum = money(await dailyPriceMicros(MIN_BUDGET_USD));
   const perDollar = emailsPerDollar((await priceOf("email_send")).customerUnitPriceMicros);
   const waiting = campaigns?.find((c) => c.status === "review");
   const live = campaigns?.filter((c) => c.status !== "archived") ?? [];
@@ -166,7 +167,8 @@ export default async function OverviewPage({
           </div>
           {chosen === 0 && (
             <p className="text-muted-foreground">
-              Set a budget before your first lead search. Nothing is sent until you approve a campaign.
+              Set a budget of at least {minimum} a day before your first lead search. Nothing is sent until you approve a
+              campaign.
             </p>
           )}
           <p className="text-[44px] font-medium tracking-[-0.045em]">

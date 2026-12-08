@@ -7,6 +7,7 @@ import {
   AccountSuspended,
   HOLD_DAYS,
   lockWallet,
+  MIN_BUDGET_USD,
   priced,
   rebalance,
   releaseAt,
@@ -210,7 +211,9 @@ export async function createProject(accountId: string, domain: string, options: 
 /** The upstream dollars a customer's daily price buys. Rounded down: they never pay more per day than they typed. */
 function upstreamUsd(dollars: number, bps: number) {
   const usd = Math.floor((dollars * 10_000) / (10_000 + bps));
-  if (dollars > 0 && usd < 1) throw new OutreachError("The smallest daily budget is $2.");
+  if (dollars > 0 && usd < MIN_BUDGET_USD) {
+    throw new OutreachError(`The smallest daily budget is $${Math.ceil(priced(MIN_BUDGET_USD, bps) / 1e6)}.`);
+  }
   if (usd > MAX_BUDGET_USD) {
     throw new OutreachError(`The largest daily budget is $${Math.floor(priced(MAX_BUDGET_USD, bps) / 1e6)}.`);
   }
