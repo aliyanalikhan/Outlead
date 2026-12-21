@@ -1,5 +1,5 @@
 import "server-only";
-import { normalizeDomain } from "./enrich";
+import { isOneAddress, normalizeDomain } from "./enrich";
 
 export type DiscoveredLead = {
   email?: string;
@@ -110,8 +110,8 @@ export function parseCsvLeads(rawCsv: string): DiscoveredLead[] {
     const cols = rows[i];
     const primaryEmail = (emailIdx >= 0 ? cols[emailIdx] : "")?.toLowerCase().trim() ?? "";
     const fallbackEmail = (personalEmailIdx >= 0 ? cols[personalEmailIdx] : "")?.toLowerCase().trim() ?? "";
-    const email = primaryEmail.includes("@") ? primaryEmail : fallbackEmail;
-    if (!email || !email.includes("@")) continue;
+    const email = isOneAddress(primaryEmail) ? primaryEmail : fallbackEmail;
+    if (!isOneAddress(email)) continue;
     const rawDomain = (webIdx >= 0 && cols[webIdx]) || email.split("@")[1] || "";
     const domain = normalizeDomain(rawDomain) ?? normalizeDomain(email.split("@")[1] ?? "") ?? undefined;
     const rawCompany = companyIdx >= 0 ? cols[companyIdx] : undefined;

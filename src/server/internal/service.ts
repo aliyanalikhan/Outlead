@@ -19,7 +19,15 @@ import {
   runApifyLeadsFinder,
   type DiscoveredLead,
 } from "./discover";
-import { enrichDomain, extractSiteSnippet, hasValidMx, isDisposableDomain, normalizeDomain, verifyWithHunter } from "./enrich";
+import {
+  enrichDomain,
+  extractSiteSnippet,
+  hasValidMx,
+  isDisposableDomain,
+  isOneAddress,
+  normalizeDomain,
+  verifyWithHunter,
+} from "./enrich";
 import { getInternalCampaignCounts } from "./scheduler";
 
 export async function createInternalCampaign(
@@ -262,7 +270,7 @@ export async function importInternalDatasetLeads(
 
   for (const item of items) {
     const email = item.email?.toLowerCase().trim();
-    if (!email || !email.includes("@")) {
+    if (!email || !isOneAddress(email)) {
       skipped++;
       continue;
     }
@@ -463,8 +471,8 @@ export async function discoverAndEnrichLeads(
       skipped++;
       continue;
     }
-    const email = item.email?.toLowerCase() || enriched.emails[0];
-    if (!email) {
+    const email = item.email?.toLowerCase().trim() || enriched.emails[0];
+    if (!email || !isOneAddress(email)) {
       skipped++;
       continue;
     }
@@ -594,7 +602,7 @@ export async function discoverFromAllSources(
 
   for (const lead of directLeads) {
     const email = lead.email?.toLowerCase().trim();
-    if (!email || seenEmails.has(email)) {
+    if (!email || !isOneAddress(email) || seenEmails.has(email)) {
       skipped++;
       continue;
     }
@@ -637,7 +645,7 @@ export async function discoverFromAllSources(
         continue;
       }
       const email = enriched.emails[0];
-      if (!email || seenEmails.has(email)) {
+      if (!email || !isOneAddress(email) || seenEmails.has(email)) {
         skipped++;
         continue;
       }
