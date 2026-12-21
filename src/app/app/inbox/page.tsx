@@ -6,6 +6,7 @@ import { PageTitle } from "@/components/app-shell/page-title";
 import { FormAlert, LINK } from "@/components/auth/auth-ui";
 import { Conversations } from "@/components/inbox/conversations";
 import { ReplyForm } from "@/components/inbox/thread-controls";
+import { ThreadView } from "@/components/inbox/thread-view";
 import { AutoRefresh } from "@/components/outreach/forms";
 import { ProjectState } from "@/components/overview/project-state";
 import { CampaignPicker } from "@/components/setup/campaign-picker";
@@ -225,8 +226,9 @@ export default async function InboxPage({
         problem={result ? undefined : "We couldn't load your inbox. Please refresh in a moment."}
         empty="No conversations here yet."
         footer={result && <Pager offset={offset} limit={LIMIT} hasMore={result.hasMore} href={(o) => href({ offset: o })} />}
-        open={open}
-        thread={thread}
+        open={open && `${open.campaignId}:${open.personId}`}
+        threadTitle={thread?.lead.name ?? thread?.lead.email ?? "Conversation"}
+        thread={open && thread && <ThreadView campaignId={open.campaignId} personId={open.personId} thread={thread} />}
         base={href({ offset })}
       />
     </>

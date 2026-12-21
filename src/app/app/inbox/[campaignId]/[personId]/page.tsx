@@ -49,7 +49,9 @@ export default async function ThreadPage({ params }: { params: Promise<{ campaig
         <PageTitle>{lead.name ?? lead.email ?? "Contact"}</PageTitle>
         {thread.latestIntent && <Badge variant="outline">{thread.latestIntent.replaceAll("_", " ")}</Badge>}
       </div>
-      <ThreadView campaignId={campaignId} personId={personId} thread={thread} />
+      <div className="grid overflow-hidden rounded-[10px] border bg-card lg:grid-cols-[minmax(0,1fr)_250px]">
+        <ThreadView campaignId={campaignId} personId={personId} thread={thread} />
+      </div>
     </>
   );
 }

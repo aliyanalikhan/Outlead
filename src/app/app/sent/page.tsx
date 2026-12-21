@@ -5,6 +5,7 @@ import { PageTitle } from "@/components/app-shell/page-title";
 import { FormAlert, LINK } from "@/components/auth/auth-ui";
 import { ProjectState } from "@/components/overview/project-state";
 import { Conversations } from "@/components/inbox/conversations";
+import { ThreadView } from "@/components/inbox/thread-view";
 import { CampaignPicker } from "@/components/setup/campaign-picker";
 import { orNull } from "@/components/setup/fallback";
 import { Badge } from "@/components/ui/badge";
@@ -129,8 +130,9 @@ export default async function SentPage({
       problem={problem || undefined}
       empty={selected ? "No sent emails in this campaign yet." : "No campaigns yet."}
       footer={selected && result && <Pager offset={offset} limit={LIMIT} hasMore={result.hasMore} href={href} />}
-      open={open}
-      thread={thread}
+      open={open && `${open.campaignId}:${open.personId}`}
+      threadTitle={thread?.lead.name ?? thread?.lead.email ?? "Conversation"}
+      thread={open && thread && <ThreadView campaignId={open.campaignId} personId={open.personId} thread={thread} />}
       base={href(offset)}
     />
   );
