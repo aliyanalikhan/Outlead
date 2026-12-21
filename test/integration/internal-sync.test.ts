@@ -6,6 +6,7 @@ import { personalizeEmail } from "@/server/internal/ai";
 import { encryptSecret } from "@/server/internal/crypto";
 import { syncAllInternalInboxes } from "@/server/internal/inbox-sync";
 import { sendViaMailbox } from "@/server/internal/mailer";
+import { setMailboxStatus } from "@/server/internal/mailboxes";
 import { sendInternalReply } from "@/server/internal/reply";
 import { runInternalSendTick } from "@/server/internal/scheduler";
 import { addInternalSuppression, suppressionHits } from "@/server/internal/suppression";
@@ -389,5 +390,103 @@ describe("inbox sync", () => {
     await syncAllInternalInboxes();
 
     expect(await suppressionHits(accountId, lead.email)).toMatchObject([{ reason: "unsubscribe" }]);
+  });
+});
+
+describe("failed sends and checks", () => {
+  const smtpError = (props: object) => Object.assign(new Error("send failed"), props);
+  const refusal = (response: string) =>
+    smtpError({ code: "EENVELOPE", command: "RCPT TO", responseCode: Number(response.slice(0, 3)), response });
+
+  it.each(["550 5.1.1 No such user", "550 No such user here"])(
+    "stops only the lead when the recipient is refused: %s",
+    async (response) => {
+      const mailbox = await mailboxFor();
+      const lead = await seedLead(campaign);
+      send.mockRejectedValueOnce(refusal(response));
+
+      expect(await runInternalSendTick()).toMatchObject({ sent: 0, errors: 1 });
+
+      expect(await reload(lead.id)).toMatchObject({ status: "bounced", leadTag: "bounce", nextSendAt: null });
+      expect((await box(mailbox.id)).status).toBe("active");
+      expect(await db.select().from(suppressionEntries)).toEqual([]);
+    },
+  );
+
+  it("retries a recipient that is refused for now", async () => {
+    const mailbox = await mailboxFor();
+    const lead = await seedLead(campaign);
+    send.mockRejectedValueOnce(refusal("450 4.2.0 Mailbox busy"));
+
+    await runInternalSendTick();
+
+    expect((await reload(lead.id)).status).toBe("pending");
+    expect((await box(mailbox.id)).status).toBe("active");
+  });
+
+  it.each([
+    "550 5.4.5 Daily user sending limit exceeded",
+    "554 5.7.1 Relay access denied",
+    "550 5.1.8 Sender address rejected",
+    "550 Sender rejected",
+  ])("blames the account, not the lead: %s", async (response) => {
+    const mailbox = await mailboxFor();
+    const lead = await seedLead(campaign);
+    send.mockRejectedValueOnce(refusal(response));
+
+    await runInternalSendTick();
+
+    expect((await reload(lead.id)).status).toBe("pending");
+    expect((await box(mailbox.id)).status).toBe("error");
+  });
+
+  it("undoes a connection failure after a check that works", async () => {
+    const mailbox = await mailboxFor();
+    await seedLead(campaign);
+    send.mockRejectedValueOnce(smtpError({ code: "ETIMEDOUT", command: "CONN", responseCode: false }));
+
+    await runInternalSendTick();
+    const failed = await box(mailbox.id);
+    expect(failed.status).toBe("error");
+    expect(failed.lastError).toMatch(/^Connection failed: /);
+
+    await syncAllInternalInboxes();
+    expect(await box(mailbox.id)).toMatchObject({ status: "active", lastError: null });
+  });
+
+  it("reads an account with a refused sign-in and leaves it errored", async () => {
+    const mailbox = await mailboxFor();
+    const lead = await seedLead(campaign);
+    send.mockRejectedValueOnce(smtpError({ code: "EAUTH", command: "AUTH PLAIN", responseCode: 535 }));
+    await runInternalSendTick();
+    const { lastError } = await box(mailbox.id);
+    imap.inbox = [incoming(1, lead.email, "Who is this?")];
+
+    await syncAllInternalInboxes();
+    expect((await reload(lead.id)).status).toBe("replied");
+    expect(await box(mailbox.id)).toMatchObject({ status: "error", lastError });
+
+    imap.fail = true;
+    expect(await syncAllInternalInboxes(new Date(Date.now() + 16 * 60_000))).toMatchObject({ failed: 1 });
+    expect(await box(mailbox.id)).toMatchObject({ status: "error", lastError });
+  });
+
+  it("reads an errored account at most every 15 minutes", async () => {
+    await mailboxFor({ status: "error", lastError: "Bad password", lastSyncedAt: new Date(Date.now() - 60_000) });
+    expect(await syncAllInternalInboxes()).toMatchObject({ checked: 0 });
+    expect(await syncAllInternalInboxes(new Date(Date.now() + 15 * 60_000))).toMatchObject({ checked: 1 });
+  });
+
+  it("leaves an account paused during a send that then fails", async () => {
+    const mailbox = await mailboxFor();
+    await seedLead(campaign);
+    send.mockImplementationOnce(async () => {
+      await setMailboxStatus(accountId, mailbox.id, "paused");
+      throw smtpError({ code: "ETIMEDOUT" });
+    });
+
+    await runInternalSendTick();
+
+    expect(await box(mailbox.id)).toMatchObject({ status: "paused", lastError: null });
   });
 });
