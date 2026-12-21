@@ -1,5 +1,6 @@
 import "server-only";
 import { resolveMx } from "node:dns/promises";
+import { z } from "zod";
 
 const DISPOSABLE_DOMAINS = new Set([
   "mailinator.com",
@@ -26,6 +27,11 @@ export function normalizeDomain(input: string): string | null {
     .split(/[/?#]/)[0];
   if (!cleaned || !cleaned.includes(".") || /\s/.test(cleaned)) return null;
   return cleaned;
+}
+
+// Nodemailer reads separators, display names, comments and group syntax in a recipient string.
+export function isOneAddress(value: string): boolean {
+  return z.email().safeParse(value).success;
 }
 
 export function isDisposableDomain(domain: string): boolean {

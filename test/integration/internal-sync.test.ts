@@ -129,6 +129,27 @@ describe("scheduler", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("never emails a cell that is not one bare address", async () => {
+    const mailbox = await mailboxFor();
+    await addInternalSuppression(accountId, "domain", "rival.test");
+    await addInternalSuppression(accountId, "email", "boss@solo.test");
+    const cells = [
+      "a@acme.test; boss@rival.test",
+      "Name <boss@rival.test>",
+      "x:boss@solo.test",
+      "boss(a)@solo.test",
+    ];
+    // One campaign each: the tick claims one lead per campaign.
+    const leads = [await seedLead(campaign, { email: cells[0] })];
+    for (const email of cells.slice(1)) leads.push(await seedLead(await seedCampaign(accountId), { email }));
+
+    expect(await runInternalSendTick()).toEqual({ sent: 0, skipped: 4, errors: 0 });
+
+    expect(send).not.toHaveBeenCalled();
+    for (const lead of leads) expect(await reload(lead.id)).toMatchObject({ status: "completed", nextSendAt: null });
+    expect((await box(mailbox.id)).status).toBe("active");
+  });
+
   it("drops a claimed follow-up when the user writes before it is sent", async () => {
     const lead = await dueFollowUp(await mailboxFor());
     const real = await vi.importActual<typeof import("@/server/internal/ai")>("@/server/internal/ai");

@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { accounts, campaignLeads, mailboxes, outreachMessages } from "@/db/schema";
 import { AccountSuspended } from "@/server/billing/rebalance";
 import { OutreachError } from "@/server/outreach/service";
+import { isOneAddress } from "./enrich";
 import { markMailboxSent, sendingAddress, type MailboxRow } from "./mailboxes";
 import { sendViaMailbox } from "./mailer";
 import { getInternalLeadWithMessages } from "./service";
@@ -79,7 +80,7 @@ export async function sendInternalReply(accountId: string, leadId: string, body:
   const { refusal, mailbox, from } = await getReplyState(accountId, lead, messages);
   if (refusal) throw new OutreachError(refusal.message);
   // Lead addresses are third-party data: exactly one, so it cannot add recipients.
-  if (!/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(lead.email)) throw new OutreachError("This lead's email address isn't valid.");
+  if (!isOneAddress(lead.email)) throw new OutreachError("This lead's email address isn't valid.");
 
   const latest = messages[messages.length - 1];
   // "<imap-…>" ids are our own placeholders for mail that arrived without one.

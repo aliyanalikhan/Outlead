@@ -10,6 +10,7 @@ import {
   outreachMessages,
 } from "@/db/schema";
 import { personalizeEmail } from "./ai";
+import { isOneAddress } from "./enrich";
 import { markMailboxError, markMailboxSent, pickReadyMailbox, sendingAddress } from "./mailboxes";
 import { sendViaMailbox } from "./mailer";
 import { suppressionHits } from "./suppression";
@@ -77,6 +78,13 @@ export async function runInternalSendTick(
     });
 
     if (!lead) continue;
+
+    // Not sendable: a failed send would mark the mailbox errored, and the block list can't check it.
+    if (!isOneAddress(lead.email)) {
+      await db.update(campaignLeads).set({ status: "completed", nextSendAt: null }).where(eq(campaignLeads.id, lead.id));
+      skipped++;
+      continue;
+    }
 
     const hits = await suppressionHits(campaign.accountId, lead.email);
     if (hits.length > 0) {
