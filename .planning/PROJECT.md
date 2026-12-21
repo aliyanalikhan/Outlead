@@ -6,6 +6,20 @@
 
 Outlead is a subscription SaaS web app for B2B lead generation and AI outbound outreach. Customers sign up, enter their company domain, find and enrich leads, and let an AI agent run personalized email campaigns, then handle replies and hot leads in one inbox. All data, AI email writing and sending come from the Explee Public API, which runs behind Outlead's own brand. The workflow is similar to explee.com, with Outlead's own name, design and pricing.
 
+## Current Milestone: v1.1 Internal Outreach Usability
+
+**Goal:** A customer can run internal campaigns end to end from the app: work replies, manage leads and suppression, and manage sending accounts.
+
+**Target features:**
+- Reply from the inbox through the assigned sending account, logged with the thread
+- Suppression and leads views for the internal pipeline
+- Search and pagination on the campaign lead table (3K-10K+ leads)
+- Edit a sending account without re-entering its app password
+
+**Context:** Since v1.0, an internal pipeline (`src/server/internal/`, `OUTREACH_PROVIDER=internal`) replaced Explee as the live provider. The Explee code stays on disk so it can be re-enabled. It was built outside GSD, so it has no phase records. v1.0 is archived unfinished.
+
+**Constraints:** 100% white-label UI (no vendor or provider names in customer-facing text).
+
 ## Core Value
 
 A paying customer can go from "enter my domain" to an AI campaign sending emails and replies landing in their inbox, with every action billed correctly against their own wallet and never against another customer.
@@ -94,4 +108,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-30 after initialization*
+*Last updated: 2026-12-21, milestone v1.1 started*
