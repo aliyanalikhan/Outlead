@@ -41,10 +41,10 @@ async function repliedLead(
     repliedAt,
     ...values,
   });
-  await seedMessage(lead, { mailboxId: mailbox.id, mailboxEmail: mailbox.email, messageId: "<first@a.test>" });
+  await seedMessage(lead, { mailboxId: mailbox.id, mailboxEmail: mailbox.email, messageId: `<first-${lead.id}@a.test>` });
   await seedMessage(lead, {
     direction: "inbound",
-    messageId: "<theirs@lead.test>",
+    messageId: `<theirs-${lead.id}@lead.test>`,
     subject: "Re: Quick question",
     sentAt: repliedAt,
   });
@@ -79,8 +79,8 @@ describe("sending a reply", () => {
       to: lead.email,
       subject: "Re: Quick question",
       text: "Thanks\nTalk soon",
-      inReplyTo: "<theirs@lead.test>",
-      references: "<first@a.test> <theirs@lead.test>",
+      inReplyTo: `<theirs-${lead.id}@lead.test>`,
+      references: `<first-${lead.id}@a.test> <theirs-${lead.id}@lead.test>`,
       includeUnsubscribeHeader: false,
     });
     const messages = await listInternalMessages(accountId, lead.id);

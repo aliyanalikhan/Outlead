@@ -7,7 +7,6 @@ import {
   companyProfiles,
   internalCampaigns,
   outreachMessages,
-  suppressionEntries,
 } from "@/db/schema";
 import { generateText } from "./ai";
 import {
@@ -682,28 +681,6 @@ export async function listInternalMessages(accountId: string, leadId: string) {
     .from(outreachMessages)
     .where(and(eq(outreachMessages.accountId, accountId), eq(outreachMessages.leadId, leadId)))
     .orderBy(asc(outreachMessages.sentAt));
-}
-
-export async function addInternalSuppression(
-  accountId: string,
-  kind: "email" | "domain",
-  value: string,
-  reason: "manual" | "bounce" | "unsubscribe" = "manual",
-) {
-  const clean = value.trim().toLowerCase();
-  if (!clean) return;
-  await db
-    .insert(suppressionEntries)
-    .values({ accountId, kind, value: clean, reason })
-    .onConflictDoNothing();
-}
-
-export async function listInternalSuppression(accountId: string) {
-  return db
-    .select()
-    .from(suppressionEntries)
-    .where(eq(suppressionEntries.accountId, accountId))
-    .orderBy(desc(suppressionEntries.createdAt));
 }
 
 export async function listInternalCampaignLeads(accountId: string, campaignId: string, limit = 100) {

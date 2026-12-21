@@ -2,26 +2,49 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { campaignLeads, mailboxes, outreachMessages } from "@/db/schema";
+import { accounts, campaignLeads, mailboxes, outreachMessages } from "@/db/schema";
+import { AccountSuspended } from "@/server/billing/rebalance";
 import { OutreachError } from "@/server/outreach/service";
 import { markMailboxSent, sendingAddress, type MailboxRow } from "./mailboxes";
 import { sendViaMailbox } from "./mailer";
 import { getInternalLeadWithMessages } from "./service";
+import { suppressionHits } from "./suppression";
 
 type Lead = typeof campaignLeads.$inferSelect;
 type Message = typeof outreachMessages.$inferSelect;
+type RefusalKind = "unsubscribed" | "bounced" | "blocked" | "not_emailed" | "account_removed" | "account_error";
 type ReplyState =
-  | { refusal: { kind: "not_emailed" | "account_removed"; message: string }; mailbox: null; from: null }
+  | { refusal: { kind: RefusalKind; message: string }; mailbox: null; from: null }
   | { refusal: null; mailbox: MailboxRow; from: string };
 
-const refuse = (kind: "not_emailed" | "account_removed", message: string): ReplyState => ({
+const refuse = (kind: RefusalKind, message: string): ReplyState => ({
   refusal: { kind, message },
   mailbox: null,
   from: null,
 });
 
-/** Whether this lead can be messaged now, and from which connected account. `messages` is oldest first. */
+/**
+ * Whether this lead can be messaged now, and from which connected account. `messages` is oldest first.
+ * The first refusal that applies wins.
+ */
 export async function getReplyState(accountId: string, lead: Lead, messages: Message[]): Promise<ReplyState> {
+  const hits = await suppressionHits(accountId, lead.email);
+  // status "unsubscribed" alone proves nothing: manual blocks used to set it too.
+  if (
+    lead.leadTag === "unsubscribe" ||
+    hits.some((h) => h.reason === "unsubscribe") ||
+    messages.some((m) => m.direction === "inbound" && m.classification === "unsubscribe")
+  ) {
+    return refuse("unsubscribed", "This contact unsubscribed, so you can't reply.");
+  }
+  if (lead.status === "bounced" || hits.some((h) => h.reason === "bounce")) {
+    return refuse("bounced", "Emails to this address bounce, so you can't reply.");
+  }
+  // Only manual entries are left.
+  if (hits.length > 0) {
+    return refuse("blocked", `${hits[0].value} is on your do-not-contact list, so you can't reply.`);
+  }
+
   // The latest outbound message names the contacting account; assignedMailboxId can differ after rotation.
   const last = messages.findLast((m) => m.direction === "outbound");
   if (!last) return refuse("not_emailed", "This lead hasn't been emailed yet, so there's nothing to reply to.");
@@ -33,11 +56,18 @@ export async function getReplyState(accountId: string, lead: Lead, messages: Mes
   if (!mailbox) {
     return refuse("account_removed", `${login} contacted this lead and was removed. Connect it again to reply.`);
   }
+  // A paused account may still reply; only a broken one refuses.
+  if (mailbox.status === "error") {
+    return refuse("account_error", `We can't send from ${sendingAddress(mailbox)} right now. Fix it, then reply.`);
+  }
   return { refusal: null, mailbox, from: sendingAddress(mailbox) };
 }
 
 /** Sends one message the user wrote to a lead, in the existing thread. */
 export async function sendInternalReply(accountId: string, leadId: string, body: string, now = new Date()) {
+  const [account] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
+  if (account?.status !== "active") throw new AccountSuspended();
+
   const text = body.replace(/\r\n/g, "\n").trim();
   if (!text) throw new OutreachError("Write a message first.");
   if (text.length > 10_000) throw new OutreachError("Messages can be up to 10,000 characters.");
