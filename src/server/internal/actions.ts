@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
 import { companyProfiles, internalCampaigns, mailboxes } from "@/db/schema";
 import { runAction, type FormState } from "@/server/outreach/run";
+import { OutreachError } from "@/server/outreach/service";
 import { requireUser } from "@/server/session";
 import { verifyMailboxImap } from "./inbox-sync";
 import { addMailbox, deleteMailbox, setMailboxStatus } from "./mailboxes";
@@ -23,6 +24,7 @@ import {
   suggestCampaignsFromBusiness,
   type SuggestedCampaign,
 } from "./service";
+import { blockEntries, removeBlocked } from "./suppression";
 
 export type InternalActionState = { error?: string; ok?: string };
 
@@ -389,4 +391,43 @@ export async function sendInternalReplyAction(_prev: FormState, formData: FormDa
     },
     [],
   );
+}
+
+export type BlockState = { error?: string; status?: string; rest?: string };
+
+export async function blockEntriesAction(_prev: BlockState, formData: FormData): Promise<BlockState> {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  try {
+    const { added, already, invalid } = await blockEntries(accountId, String(formData.get("entries") ?? ""));
+    revalidatePath("/app/suppression");
+    revalidatePath("/app/inbox");
+    const status = [added && `Added ${added}.`, already && `${already} already on the list.`].filter(Boolean).join(" ");
+    return {
+      ...(status && { status }),
+      ...(invalid.length > 0 && {
+        error: `${invalid.length} line(s) aren't an email or domain. Fix them and try again.`,
+      }),
+      rest: invalid.join("\n"),
+    };
+  } catch (err) {
+    if (err instanceof OutreachError) return { error: err.message };
+    console.error("Blocking entries failed:", err instanceof Error ? err.message : err);
+    return { error: "We couldn't save these entries. Please try again in a moment." };
+  }
+}
+
+export async function removeBlockedAction(_prev: { error?: string }, formData: FormData): Promise<{ error?: string }> {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  const failed = { error: "We couldn't remove this entry. Please try again in a moment." };
+  try {
+    const removed = await removeBlocked(accountId, String(formData.get("id") ?? ""));
+    revalidatePath("/app/suppression");
+    revalidatePath("/app/inbox");
+    return removed ? {} : failed;
+  } catch (err) {
+    console.error("Removing a block failed:", err instanceof Error ? err.message : err);
+    return failed;
+  }
 }

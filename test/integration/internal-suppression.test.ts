@@ -24,7 +24,7 @@ beforeEach(async () => {
   await truncateAll();
   accountId = await seedAccount();
   const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
-  session.userId = account.userId;
+  session.userId = account.ownerUserId;
 });
 
 const rows = () => db.select().from(suppressionEntries);
