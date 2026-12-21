@@ -12,7 +12,7 @@ import {
   isDisposableDomain,
   normalizeDomain,
 } from "@/server/internal/enrich";
-import { extractBouncedEmail, extractPlainText, isBounceMessage } from "@/server/internal/inbox-sync";
+import { extractBouncedEmail, extractPlainText, isBounceMessage, stripQuoted } from "@/server/internal/inbox-sync";
 import { effectiveDailyCap } from "@/server/internal/mailboxes";
 import { isSendDay } from "@/server/internal/scheduler";
 
@@ -76,6 +76,36 @@ describe("bounce detection and parsing", () => {
   it("extracts plain text from raw RFC822 message", () => {
     const raw = "Subject: Hi\r\n\r\nHello world <b>test</b>";
     expect(extractPlainText(raw)).toBe("Hello world test");
+  });
+
+  it("keeps only what the lead typed in a reply", () => {
+    const wrote = "On Mon, 21 Dec 2026, Me wrote:";
+    const quote = "> Reply unsubscribe to opt out";
+    expect(stripQuoted(`Yes please\n${wrote}\n${quote}`)).toBe("Yes please");
+    expect(stripQuoted(`Yes please\nOn Mon, 21 Dec 2026 at 10:00, Me\nwrote:\n${quote}`)).toBe("Yes please");
+
+    // Typed above, between and below quoted lines.
+    expect(stripQuoted(`On second thought, unsubscribe me\n${wrote}\n${quote}`)).toBe("On second thought, unsubscribe me");
+    expect(stripQuoted(`${wrote}\n> Hi\nunsubscribe me\n ${quote}\nthanks`).split(/\n+/)).toEqual([
+      "unsubscribe me",
+      "thanks",
+    ]);
+
+    for (const marker of [
+      wrote,
+      "-----Original Message-----",
+      "________________________________",
+      "From: Me\nSent: Monday",
+      "From: Me\nDate: Monday",
+    ]) {
+      expect(stripQuoted(`Yes please\n${marker}\nReply unsubscribe to opt out`)).toBe("Yes please");
+    }
+
+    expect(stripQuoted("  Fine by me.\nFrom: our side, all good  ")).toBe("Fine by me.\nFrom: our side, all good");
+
+    // A typed "<" is not a tag and must not swallow the next quote marker.
+    const raw = `Subject: Re\r\n\r\nBudget < 5k works\r\n${quote}`;
+    expect(stripQuoted(extractPlainText(raw))).toBe("Budget < 5k works");
   });
 });
 

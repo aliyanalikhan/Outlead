@@ -234,6 +234,21 @@ describe("inbox sync", () => {
     }
   });
 
+  it("does not unsubscribe a lead for the quoted opt-out line of our own email", async () => {
+    await mailboxFor();
+    const lead = await seedLead(campaign, { status: "contacted", currentStep: 1, lastSentAt: new Date() });
+    const body = "Sounds great, Tuesday works\r\n\r\nOn Mon, 21 Dec 2026, Me wrote:\r\n> Reply unsubscribe to opt out";
+    imap.inbox = [incoming(1, lead.email, body)];
+
+    await syncAllInternalInboxes();
+
+    const row = await reload(lead.id);
+    expect(row.status).toBe("replied");
+    expect(row.leadTag).not.toBe("unsubscribe");
+    expect(await suppressionHits(accountId, lead.email)).toEqual([]);
+    expect((await messagesOf(lead.id))[0].bodyText).toContain("opt out");
+  });
+
   it("attaches a message without In-Reply-To to the lead that was emailed", async () => {
     await mailboxFor();
     const emailed = await seedLead(campaign, {
