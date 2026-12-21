@@ -10,7 +10,7 @@ import {
   outreachMessages,
 } from "@/db/schema";
 import { personalizeEmail } from "./ai";
-import { isOneAddress } from "./enrich";
+import { isOneAddress, researchCompany } from "./enrich";
 import {
   CONNECTION_FAILED,
   markMailboxError,
@@ -168,6 +168,10 @@ export async function runInternalSendTick(
       .filter(Boolean)
       .join("\n");
 
+    const research = step.useAiPersonalization
+      ? (await researchCompany(lead.companyDomain, lead.email)) || lead.siteSnippet
+      : null;
+
     const copy = await personalizeEmail({
       subjectTemplate: step.subjectTemplate,
       bodyTemplate: step.bodyTemplate,
@@ -175,10 +179,16 @@ export async function runInternalSendTick(
       firstName: lead.firstName,
       companyName: lead.companyName,
       jobTitle: lead.jobTitle,
-      siteSnippet: lead.siteSnippet,
+      research,
+      senderName: mailbox.displayName,
       stepNumber: nextStepNum,
       useAi: step.useAiPersonalization,
     });
+    // No AI copy: send nothing. The claim lease retries this lead on a later tick.
+    if (!copy) {
+      errors++;
+      continue;
+    }
 
     const subject = nextStepNum > 1 && prevMsg ? (copy.subject.startsWith("Re:") ? copy.subject : `Re: ${copy.subject}`) : copy.subject;
     const references = prevMsg

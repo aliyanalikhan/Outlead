@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { heuristicClassifyReply, renderTemplate } from "@/server/internal/ai";
+import { heuristicClassifyReply, personalizeEmail, renderTemplate } from "@/server/internal/ai";
 import { decryptSecret, encryptSecret } from "@/server/internal/crypto";
 import { parseCsvLeads } from "@/server/internal/discover";
 import {
@@ -11,6 +11,7 @@ import {
   extractSiteSnippet,
   isDisposableDomain,
   normalizeDomain,
+  researchCompany,
 } from "@/server/internal/enrich";
 import { extractBouncedEmail, extractPlainText, isBounceMessage, stripQuoted } from "@/server/internal/inbox-sync";
 import { effectiveDailyCap } from "@/server/internal/mailboxes";
@@ -199,5 +200,23 @@ describe("enrichment and discovery helpers", () => {
     // 2026-12-21 is a Monday (UTC)
     expect(isSendDay(["mon", "tue"], new Date("2026-12-21T10:00:00Z"))).toBe(true);
     expect(isSendDay(["wed"], new Date("2026-12-21T10:00:00Z"))).toBe(false);
+  });
+});
+
+describe("personalizeEmail with AI on", () => {
+  const input = { subjectTemplate: "Hi", bodyTemplate: "Hello {{first_name}}", instructions: "", stepNumber: 1, useAi: true };
+
+  it("returns null instead of the template when no model answers", async () => {
+    for (const key of ["GROQ_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"]) vi.stubEnv(key, "");
+    expect(await personalizeEmail(input)).toBeNull();
+    vi.unstubAllEnvs();
+  });
+
+  it("never fetches a free-mail or non-public host", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    expect(await researchCompany(null, "a@gmail.com")).toBe("");
+    expect(await researchCompany("127.0.0.1", "a@gmail.com")).toBe("");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 });
