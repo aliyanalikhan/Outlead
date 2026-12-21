@@ -34,7 +34,7 @@ export default async function SentPage({
   const accountId = await ensureAccount(user.id);
 
   if (isInternalProvider()) {
-    const sent = await listInternalInbox(accountId, "sent");
+    const { leads: sent } = await listInternalInbox(accountId, "sent", { limit: 100 });
     return (
       <>
         <PageTitle>Sent</PageTitle>

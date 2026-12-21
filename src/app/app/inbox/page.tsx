@@ -43,7 +43,7 @@ export default async function InboxPage({
   const tab = TABS.find((t) => t.key === sp.tab)?.key ?? "need_reply";
 
   if (isInternalProvider()) {
-    const leads = await listInternalInbox(accountId, tab);
+    const { leads } = await listInternalInbox(accountId, tab);
     // No auto-select: after a send the row leaves "Needs reply" and the thread must not jump to another lead.
     const activeLeadId = z.guid().safeParse(sp.open).data;
     const thread = activeLeadId ? await getInternalLeadWithMessages(accountId, activeLeadId) : null;

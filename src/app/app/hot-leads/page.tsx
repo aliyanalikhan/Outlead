@@ -30,7 +30,7 @@ export default async function HotLeadsPage() {
               {internal.map((h) => (
                 <li key={h.id} className="flex flex-wrap justify-between gap-2 py-3">
                   <div className="min-w-0">
-                    <Link href={`/app/inbox?tab=replied&open=${h.id}`} className={`font-medium ${LINK}`}>
+                    <Link href={`/app/inbox?open=${h.id}`} className={`font-medium ${LINK}`}>
                       {[h.firstName, h.lastName].filter(Boolean).join(" ") || h.email}
                     </Link>
                     {h.companyName && <span className="text-sm text-muted-foreground"> · {h.companyName}</span>}

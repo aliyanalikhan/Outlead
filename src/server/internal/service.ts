@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   campaignLeads,
@@ -7,6 +7,7 @@ import {
   companyProfiles,
   internalCampaigns,
   outreachMessages,
+  suppressionEntries,
 } from "@/db/schema";
 import { generateText } from "./ai";
 import {
@@ -692,30 +693,70 @@ export async function listInternalCampaignLeads(accountId: string, campaignId: s
     .limit(limit);
 }
 
-export async function listInternalInbox(accountId: string, tab: "need_reply" | "replied" | "sent") {
-  const leads =
-    tab === "sent"
-      ? await db
-          .select()
-          .from(campaignLeads)
-          .where(and(eq(campaignLeads.accountId, accountId), isNotNull(campaignLeads.lastSentAt)))
-          .orderBy(desc(campaignLeads.lastSentAt))
-          .limit(100)
-      : await db
-          .select()
-          .from(campaignLeads)
-          .where(
-            and(
-              eq(campaignLeads.accountId, accountId),
-              ...(tab === "need_reply"
-                ? [eq(campaignLeads.status, "replied"), isNull(campaignLeads.answeredAt)]
-                : [isNotNull(campaignLeads.answeredAt)]),
-            ),
-          )
-          .orderBy(desc(tab === "need_reply" ? campaignLeads.repliedAt : campaignLeads.answeredAt))
-          .limit(100);
+export async function listInternalInbox(
+  accountId: string,
+  tab: "need_reply" | "replied" | "sent",
+  { offset = 0, limit = 50 } = {},
+) {
+  // A blocked address or domain cannot be answered, so it waits outside "Needs reply" until unblocked.
+  const email = sql`lower(trim(${campaignLeads.email}))`;
+  const blocked = db
+    .select({ one: sql`1` })
+    .from(suppressionEntries)
+    .where(
+      and(
+        eq(suppressionEntries.accountId, accountId),
+        or(
+          and(eq(suppressionEntries.kind, "email"), eq(suppressionEntries.value, email)),
+          and(eq(suppressionEntries.kind, "domain"), eq(suppressionEntries.value, sql`split_part(${email}, '@', 2)`)),
+        ),
+      ),
+    );
+  const view = {
+    need_reply: {
+      date: campaignLeads.repliedAt,
+      filter: and(eq(campaignLeads.status, "replied"), isNull(campaignLeads.answeredAt), notExists(blocked)),
+    },
+    replied: { date: campaignLeads.answeredAt, filter: isNotNull(campaignLeads.answeredAt) },
+    sent: { date: campaignLeads.lastSentAt, filter: isNotNull(campaignLeads.lastSentAt) },
+  }[tab];
+  const where = and(eq(campaignLeads.accountId, accountId), view.filter);
 
-  return leads;
+  const [rows, total] = await Promise.all([
+    db
+      .select()
+      .from(campaignLeads)
+      .where(where)
+      .orderBy(desc(view.date), desc(campaignLeads.id))
+      .limit(limit + 1)
+      .offset(offset),
+    db.$count(campaignLeads, where),
+  ]);
+  const page = rows.slice(0, limit);
+
+  const replies = page.length
+    ? await db
+        .selectDistinctOn([outreachMessages.leadId], { leadId: outreachMessages.leadId, body: outreachMessages.bodyText })
+        .from(outreachMessages)
+        .where(
+          and(
+            eq(outreachMessages.accountId, accountId),
+            eq(outreachMessages.direction, "inbound"),
+            inArray(
+              outreachMessages.leadId,
+              page.map((l) => l.id),
+            ),
+          ),
+        )
+        .orderBy(outreachMessages.leadId, desc(outreachMessages.sentAt))
+    : [];
+  const latest = new Map(replies.map((r) => [r.leadId, r.body]));
+
+  return {
+    leads: page.map((l) => ({ ...l, latestReply: latest.get(l.id) ?? null })),
+    total,
+    hasMore: rows.length > limit,
+  };
 }
 
 export async function listInternalHotLeads(accountId: string) {
@@ -734,6 +775,12 @@ export async function getInternalLeadWithMessages(accountId: string, leadId: str
     .where(and(eq(campaignLeads.accountId, accountId), eq(campaignLeads.id, leadId)))
     .limit(1);
   if (!lead) return null;
-  const messages = await listInternalMessages(accountId, lead.id);
-  return { lead, messages };
+  const [messages, [campaign]] = await Promise.all([
+    listInternalMessages(accountId, lead.id),
+    db
+      .select({ name: internalCampaigns.name, steps: db.$count(campaignSteps, eq(campaignSteps.campaignId, lead.campaignId)) })
+      .from(internalCampaigns)
+      .where(and(eq(internalCampaigns.id, lead.campaignId), eq(internalCampaigns.accountId, accountId))),
+  ]);
+  return { lead, messages, campaign };
 }

@@ -53,7 +53,7 @@ async function repliedLead(
 
 const reload = async (id: string) => (await db.select().from(campaignLeads).where(eq(campaignLeads.id, id)))[0];
 const box = async (id: string) => (await db.select().from(mailboxes).where(eq(mailboxes.id, id)))[0];
-const ids = async (tab: "need_reply" | "replied" | "sent") => (await listInternalInbox(accountId, tab)).map((l) => l.id);
+const ids = async (tab: "need_reply" | "replied" | "sent") => (await listInternalInbox(accountId, tab)).leads.map((l) => l.id);
 const sentCount = async (leadId: string) =>
   (await db.select().from(outreachMessages).where(eq(outreachMessages.leadId, leadId))).length;
 
