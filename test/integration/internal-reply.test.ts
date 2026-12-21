@@ -1,11 +1,13 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
-import { campaignLeads, mailboxes, outreachMessages } from "@/db/schema";
+import { accounts, campaignLeads, mailboxes, outreachMessages, suppressionEntries } from "@/db/schema";
+import { AccountSuspended } from "@/server/billing/rebalance";
 import { deleteMailbox } from "@/server/internal/mailboxes";
 import { sendViaMailbox } from "@/server/internal/mailer";
 import { sendInternalReply } from "@/server/internal/reply";
 import { listInternalInbox, listInternalMessages } from "@/server/internal/service";
+import { addInternalSuppression, suppressionHits } from "@/server/internal/suppression";
 import { truncateAll } from "../setup/db";
 import { seedAccount, seedCampaign, seedLead, seedMailbox, seedMessage } from "../setup/internal";
 
@@ -27,9 +29,18 @@ beforeEach(async () => {
 });
 
 /** A lead emailed from `mailbox` who wrote back. */
-async function repliedLead(mailbox: Awaited<ReturnType<typeof seedMailbox>>) {
+async function repliedLead(
+  mailbox: Awaited<ReturnType<typeof seedMailbox>>,
+  values: Partial<typeof campaignLeads.$inferInsert> = {},
+) {
   const repliedAt = new Date(Date.now() - 30_000);
-  const lead = await seedLead(campaign, { status: "replied", currentStep: 1, lastSentAt: new Date(), repliedAt });
+  const lead = await seedLead(campaign, {
+    status: "replied",
+    currentStep: 1,
+    lastSentAt: new Date(),
+    repliedAt,
+    ...values,
+  });
   await seedMessage(lead, { mailboxId: mailbox.id, mailboxEmail: mailbox.email, messageId: "<first@a.test>" });
   await seedMessage(lead, {
     direction: "inbound",
@@ -150,5 +161,101 @@ describe("sending a reply", () => {
     const again = await seedMailbox(accountId, { email: contacting.email, fromEmail: shared });
     await sendInternalReply(accountId, lead.id, "Back again");
     expect(send.mock.calls[0][0].id).toBe(again.id);
+  });
+});
+
+const UNSUBSCRIBED = "This contact unsubscribed, so you can't reply.";
+const BOUNCED = "Emails to this address bounce, so you can't reply.";
+const blocked = (value: string) => `${value} is on your do-not-contact list, so you can't reply.`;
+const inError = (address: string) => `We can't send from ${address} right now. Fix it, then reply.`;
+
+describe("refusals", () => {
+  it("refuses an unsubscribed lead by tag, by list entry or by an earlier message", async () => {
+    const mailbox = await seedMailbox(accountId);
+
+    await refused((await repliedLead(mailbox, { leadTag: "unsubscribe" })).id, UNSUBSCRIBED);
+
+    const listed = await repliedLead(mailbox, { email: "out@list.test" });
+    await addInternalSuppression(accountId, "email", "out@list.test", "unsubscribe");
+    await refused(listed.id, UNSUBSCRIBED);
+
+    const earlier = await seedLead(campaign, { status: "replied", leadTag: "interested" });
+    await seedMessage(earlier, { mailboxId: mailbox.id });
+    await seedMessage(earlier, { direction: "inbound", classification: "unsubscribe" });
+    await refused(earlier.id, UNSUBSCRIBED);
+  });
+
+  it("refuses a bounced lead by status or by list entry", async () => {
+    const mailbox = await seedMailbox(accountId);
+    await refused((await repliedLead(mailbox, { status: "bounced" })).id, BOUNCED);
+    const listed = await repliedLead(mailbox, { email: "gone@list.test" });
+    await addInternalSuppression(accountId, "email", "gone@list.test", "bounce");
+    await refused(listed.id, BOUNCED);
+  });
+
+  it("refuses a blocked address or domain, not a domain that only ends the same", async () => {
+    const mailbox = await seedMailbox(accountId);
+    await addInternalSuppression(accountId, "domain", "Acme.com ");
+    await addInternalSuppression(accountId, "email", "one@other.test");
+    await refused((await repliedLead(mailbox, { email: "x@acme.com" })).id, blocked("acme.com"));
+    await refused((await repliedLead(mailbox, { email: "One@other.test" })).id, blocked("one@other.test"));
+
+    await sendInternalReply(accountId, (await repliedLead(mailbox, { email: "x@notacme.com" })).id, "Hi");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not call a manual block an unsubscribe, and sends once it is removed", async () => {
+    const lead = await repliedLead(await seedMailbox(accountId), { status: "unsubscribed" });
+    await addInternalSuppression(accountId, "email", lead.email);
+    await refused(lead.id, blocked(lead.email));
+
+    await db.delete(suppressionEntries);
+    await sendInternalReply(accountId, lead.id, "Hi");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an account in error", async () => {
+    const mailbox = await seedMailbox(accountId, { status: "error", fromEmail: "hello@brand.test" });
+    await refused((await repliedLead(mailbox)).id, inError("hello@brand.test"));
+  });
+
+  it("sends from a paused account and at the daily cap", async () => {
+    const paused = await seedMailbox(accountId, { status: "paused" });
+    await sendInternalReply(accountId, (await repliedLead(paused)).id, "Hi");
+
+    const today = new Date().toISOString().slice(0, 10);
+    const full = await seedMailbox(accountId, { dailyCap: 2, sentToday: 2, sentTodayDate: today });
+    const lead = await seedLead(campaign, { status: "contacted", currentStep: 1, lastSentAt: new Date() });
+    await seedMessage(lead, { mailboxId: full.id });
+    await sendInternalReply(accountId, lead.id, "Hi");
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect((await box(full.id)).sentToday).toBe(3);
+  });
+
+  it("refuses a suspended account", async () => {
+    const lead = await repliedLead(await seedMailbox(accountId));
+    await db.update(accounts).set({ status: "suspended" }).where(eq(accounts.id, accountId));
+    await expect(sendInternalReply(accountId, lead.id, "Hi")).rejects.toBeInstanceOf(AccountSuspended);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("reports the unsubscribe first when several refusals apply", async () => {
+    const mailbox = await seedMailbox(accountId, { status: "error" });
+    const lead = await repliedLead(mailbox, { leadTag: "unsubscribe", status: "bounced" });
+    await addInternalSuppression(accountId, "email", lead.email);
+    await refused(lead.id, UNSUBSCRIBED);
+  });
+
+  it("upgrades a manual entry to a system reason and never back", async () => {
+    for (const reason of ["unsubscribe", "bounce"] as const) {
+      const email = `${reason}@acme.test`;
+      await addInternalSuppression(accountId, "email", email);
+      await addInternalSuppression(accountId, "email", email, reason);
+      await addInternalSuppression(accountId, "email", email);
+      expect(await suppressionHits(accountId, ` ${email.toUpperCase()}`)).toEqual([
+        { kind: "email", value: email, reason },
+      ]);
+    }
   });
 });
