@@ -87,6 +87,11 @@ describe("only the lead's own words", () => {
     expect(ownWords(raw)).toBe("unsubscribe me");
   });
 
+  it("keeps what is typed below an attribution and its quote", () => {
+    const raw = html("<div>On Monday, Me wrote:</div>", `<blockquote>${optOut}</blockquote>`, "<p>unsubscribe me</p>");
+    expect(ownWords(raw)).toBe("unsubscribe me");
+  });
+
   it("does not read an address in angle brackets as a paragraph tag", () => {
     const attribution = "On Monday, Pat <pat.smith@example.test> wrote:";
     const raw = `Subject: Re\r\n\r\nYes please\r\n${attribution}\r\n${optOut}`;

@@ -44,7 +44,8 @@ function dropBlockquotes(html: string): string {
       // split() puts the captured tags at the odd positions.
       if (i % 2) {
         depth = part[1] === "/" ? Math.max(0, depth - 1) : depth + 1;
-        return "\n";
+        // The ">" line tells stripQuoted this reply marks its quotes, so text below "wrote:" stays.
+        return part[1] === "/" ? "\n" : "\n>\n";
       }
       return depth ? "" : part;
     })
