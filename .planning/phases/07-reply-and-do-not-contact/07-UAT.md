@@ -48,12 +48,20 @@ result: [pending]
 expected: Owner agrees with each verdict
 result: [pending]
 
+### 9. Import leads from a dataset, search and the finder
+expected: Only cells holding one bare email address are stored as a lead's email
+result: [pending]
+
+### 10. Sending accounts page label
+expected: The recorded sync time is labelled 'Last checked'
+result: [pending]
+
 ## Summary
 
-total: 8
+total: 10
 passed: 0
 issues: 0
-pending: 8
+pending: 10
 skipped: 0
 blocked: 0
 
