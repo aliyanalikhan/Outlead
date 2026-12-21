@@ -1,11 +1,12 @@
 import "server-only";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { ImapFlow } from "imapflow";
 import { db } from "@/db";
-import { campaignLeads, mailboxes, outreachMessages, suppressionEntries } from "@/db/schema";
+import { campaignLeads, mailboxes, outreachMessages } from "@/db/schema";
 import { classifyReply } from "./ai";
 import { decryptSecret } from "./crypto";
 import { markMailboxError, type MailboxRow } from "./mailboxes";
+import { addInternalSuppression } from "./suppression";
 
 const BOUNCE_SENDERS = /(mailer-daemon|postmaster|mail delivery subsystem|delivery status)/i;
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
@@ -106,10 +107,7 @@ export async function syncMailboxInbox(mailbox: MailboxRow, now = new Date()): P
               .update(campaignLeads)
               .set({ status: "bounced", leadTag: "bounce", nextSendAt: null })
               .where(and(eq(campaignLeads.accountId, mailbox.accountId), eq(campaignLeads.email, failedAddr)));
-            await db
-              .insert(suppressionEntries)
-              .values({ accountId: mailbox.accountId, kind: "email", value: failedAddr, reason: "bounce" })
-              .onConflictDoNothing();
+            await addInternalSuppression(mailbox.accountId, "email", failedAddr, "bounce");
             bounces++;
           }
           continue;
@@ -139,7 +137,7 @@ export async function syncMailboxInbox(mailbox: MailboxRow, now = new Date()): P
             .select()
             .from(campaignLeads)
             .where(and(eq(campaignLeads.accountId, mailbox.accountId), eq(campaignLeads.email, fromEmail)))
-            .orderBy(desc(campaignLeads.lastSentAt))
+            .orderBy(sql`${campaignLeads.lastSentAt} desc nulls last`)
             .limit(1);
           lead = found ?? null;
         }
@@ -150,42 +148,48 @@ export async function syncMailboxInbox(mailbox: MailboxRow, now = new Date()): P
         const parsedDate = env?.date ? new Date(env.date) : now;
         const msgDate = Number.isNaN(parsedDate.getTime()) ? now : parsedDate;
 
-        await db
-          .insert(outreachMessages)
-          .values({
-            accountId: mailbox.accountId,
-            campaignId: lead.campaignId,
-            leadId: lead.id,
-            mailboxId: mailbox.id,
-            direction: "inbound",
-            messageId,
-            inReplyTo,
-            fromEmail,
-            toEmail: mailbox.email,
-            subject,
-            bodyText,
-            classification: classification.tag,
-            classificationReason: classification.reason,
-            sentAt: msgDate,
-          })
-          .onConflictDoNothing({ target: outreachMessages.messageId });
+        // One transaction: the message is never stored without the lead reflecting it.
+        await db.transaction(async (tx) => {
+          const [inserted] = await tx
+            .insert(outreachMessages)
+            .values({
+              accountId: mailbox.accountId,
+              campaignId: lead.campaignId,
+              leadId: lead.id,
+              mailboxId: mailbox.id,
+              direction: "inbound",
+              messageId,
+              inReplyTo,
+              fromEmail,
+              toEmail: mailbox.email,
+              subject,
+              bodyText,
+              classification: classification.tag,
+              classificationReason: classification.reason,
+              sentAt: msgDate,
+            })
+            .onConflictDoNothing({ target: outreachMessages.messageId })
+            .returning({ id: outreachMessages.id });
 
-        await db
-          .update(campaignLeads)
-          .set({
-            status: isUnsub ? "unsubscribed" : "replied",
-            leadTag: classification.tag,
-            classificationReason: classification.reason,
-            repliedAt: msgDate,
-            nextSendAt: null,
-          })
-          .where(eq(campaignLeads.id, lead.id));
+          await tx
+            .update(campaignLeads)
+            .set({
+              status: isUnsub ? "unsubscribed" : "replied",
+              leadTag: classification.tag,
+              classificationReason: classification.reason,
+              repliedAt: msgDate,
+              nextSendAt: null,
+              // Only a message not seen before needs a new answer: a failed run re-reads the same UIDs.
+              ...(inserted ? { answeredAt: null } : {}),
+            })
+            .where(eq(campaignLeads.id, lead.id));
+        });
 
         if (isUnsub) {
-          await db
-            .insert(suppressionEntries)
-            .values({ accountId: mailbox.accountId, kind: "email", value: fromEmail, reason: "unsubscribe" })
-            .onConflictDoNothing();
+          // They may write from another address than the one we email: block both.
+          for (const address of new Set([fromEmail, lead.email.toLowerCase()])) {
+            await addInternalSuppression(mailbox.accountId, "email", address, "unsubscribe");
+          }
         }
         synced++;
       }
@@ -201,12 +205,13 @@ export async function syncMailboxInbox(mailbox: MailboxRow, now = new Date()): P
     return { synced, bounces };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "IMAP sync failed";
-    await markMailboxError(mailbox.id, msg);
+    // Marking a paused mailbox as errored would undo the pause and block replies from it.
+    if (mailbox.status !== "paused") await markMailboxError(mailbox.id, msg);
     throw err;
   }
 }
 
-/** Polls all active mailboxes across all active accounts. */
+/** Polls all active and paused mailboxes: replies to a paused account still arrive. */
 export async function syncAllInternalInboxes(now = new Date()): Promise<{
   checked: number;
   synced: number;
@@ -216,7 +221,7 @@ export async function syncAllInternalInboxes(now = new Date()): Promise<{
   const rows = await db
     .select()
     .from(mailboxes)
-    .where(eq(mailboxes.status, "active"))
+    .where(inArray(mailboxes.status, ["active", "paused"]))
     .orderBy(sql`${mailboxes.lastSyncedAt} asc nulls first`);
 
   let synced = 0;

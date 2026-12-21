@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import nodemailer from "nodemailer";
 import { decryptSecret } from "./crypto";
-import type { MailboxRow } from "./mailboxes";
+import { sendingAddress, type MailboxRow } from "./mailboxes";
 
 export type OutboundPayload = {
   to: string;
@@ -44,7 +44,7 @@ export async function sendViaMailbox(
   mailbox: MailboxRow,
   payload: OutboundPayload,
 ): Promise<{ messageId: string }> {
-  const senderEmail = mailbox.fromEmail || mailbox.email;
+  const senderEmail = sendingAddress(mailbox);
   const domain = senderEmail.split("@")[1] || "localhost";
   const generatedId = `<${randomUUID()}@${domain}>`;
   const transport = createTransport(mailbox);

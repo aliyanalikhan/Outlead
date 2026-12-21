@@ -8,37 +8,17 @@ import {
   companyProfiles,
   internalCampaigns,
   outreachMessages,
-  suppressionEntries,
 } from "@/db/schema";
 import { personalizeEmail } from "./ai";
-import { markMailboxError, markMailboxSent, pickReadyMailbox } from "./mailboxes";
+import { markMailboxError, markMailboxSent, pickReadyMailbox, sendingAddress } from "./mailboxes";
 import { sendViaMailbox } from "./mailer";
+import { suppressionHits } from "./suppression";
 
 const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 export function isSendDay(sendDays: string[], now = new Date()): boolean {
   const today = DAY_NAMES[now.getUTCDay()];
   return sendDays.map((d) => d.toLowerCase()).includes(today);
-}
-
-/** Checks whether an email or its domain is suppressed for this account. */
-export async function isSuppressed(accountId: string, email: string): Promise<boolean> {
-  const cleanEmail = email.trim().toLowerCase();
-  const domain = cleanEmail.split("@")[1] ?? "";
-  const [hit] = await db
-    .select({ id: suppressionEntries.id })
-    .from(suppressionEntries)
-    .where(
-      and(
-        eq(suppressionEntries.accountId, accountId),
-        or(
-          and(eq(suppressionEntries.kind, "email"), eq(suppressionEntries.value, cleanEmail)),
-          ...(domain ? [and(eq(suppressionEntries.kind, "domain"), eq(suppressionEntries.value, domain))] : []),
-        ),
-      ),
-    )
-    .limit(1);
-  return Boolean(hit);
 }
 
 /**
@@ -98,11 +78,15 @@ export async function runInternalSendTick(
 
     if (!lead) continue;
 
-    if (await isSuppressed(campaign.accountId, lead.email)) {
-      await db
-        .update(campaignLeads)
-        .set({ status: "unsubscribed", nextSendAt: null })
-        .where(eq(campaignLeads.id, lead.id));
+    const hits = await suppressionHits(campaign.accountId, lead.email);
+    if (hits.length > 0) {
+      // A manual block is "completed": it is never claimed again, so removing the block cannot restart it.
+      const status = hits.some((h) => h.reason === "unsubscribe")
+        ? "unsubscribed"
+        : hits.some((h) => h.reason === "bounce")
+          ? "bounced"
+          : "completed";
+      await db.update(campaignLeads).set({ status, nextSendAt: null }).where(eq(campaignLeads.id, lead.id));
       skipped++;
       continue;
     }
@@ -161,6 +145,16 @@ export async function runInternalSendTick(
       ? [prevMsg.referencesHeader, prevMsg.messageId].filter(Boolean).join(" ")
       : null;
 
+    // The user or the lead may have written since the claim. Narrows the window; takes no lock.
+    const [current] = await db
+      .select({ status: campaignLeads.status, nextSendAt: campaignLeads.nextSendAt })
+      .from(campaignLeads)
+      .where(eq(campaignLeads.id, lead.id));
+    if (current?.status !== lead.status || current.nextSendAt?.getTime() !== lead.nextSendAt?.getTime()) {
+      skipped++;
+      continue;
+    }
+
     try {
       const { messageId } = await sendViaMailbox(mailbox, {
         to: lead.email,
@@ -187,7 +181,8 @@ export async function runInternalSendTick(
           messageId,
           inReplyTo: prevMsg?.messageId ?? null,
           referencesHeader: references,
-          fromEmail: mailbox.email,
+          fromEmail: sendingAddress(mailbox),
+          mailboxEmail: mailbox.email,
           toEmail: lead.email,
           subject,
           bodyText: copy.body,
@@ -197,12 +192,21 @@ export async function runInternalSendTick(
           .update(campaignLeads)
           .set({
             assignedMailboxId: lead.assignedMailboxId ?? mailbox.id,
-            status: followingStep ? "contacted" : "completed",
             currentStep: nextStepNum,
             lastSentAt: now,
-            nextSendAt,
           })
           .where(eq(campaignLeads.id, lead.id));
+        // Only if unchanged, so a manual or incoming reply during the send is not overwritten.
+        await tx
+          .update(campaignLeads)
+          .set({ status: followingStep ? "contacted" : "completed", nextSendAt })
+          .where(
+            and(
+              eq(campaignLeads.id, lead.id),
+              eq(campaignLeads.status, lead.status),
+              lead.nextSendAt ? eq(campaignLeads.nextSendAt, lead.nextSendAt) : isNull(campaignLeads.nextSendAt),
+            ),
+          );
         await markMailboxSent(mailbox.id, now);
       });
       sent++;
