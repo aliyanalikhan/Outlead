@@ -1,4 +1,5 @@
 import {
+  Ban,
   Building2,
   CalendarClock,
   ChartColumn,
@@ -142,6 +143,7 @@ export const navItems: NavItem[] = [
       "Set the instructions, follow-ups and language your emails use, or write your own copy. Buy credits to set up your email sequence.",
   },
   { slug: "mailboxes", label: "Mailboxes", href: "/app/mailboxes", icon: Mail, group: "setup" },
+  { slug: "suppression", label: "Do not contact", href: "/app/suppression", icon: Ban, group: "setup" },
   { slug: "billing", label: "Billing", href: "/app/billing", icon: CreditCard, group: "account" },
   { slug: "settings", label: "Settings", href: "/app/settings", icon: Settings, group: "account" },
 ];
