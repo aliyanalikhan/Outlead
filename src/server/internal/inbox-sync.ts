@@ -40,7 +40,8 @@ export function extractPlainText(raw: string): string {
   const candidate = plainMatch ? plainMatch[1] : body;
   return candidate
     .replace(/=\r\n/g, "")
-    .replace(/<[^>]+>/g, " ")
+    // A tag, not a typed "< 5k", which would swallow the next ">" quote marker.
+    .replace(/<(?![\s=])[^<>]+>/g, " ")
     .replace(/[ \t]+/g, " ")
     .replace(/\s+\n/g, "\n")
     .trim()
@@ -61,6 +62,22 @@ function imapClient(mailbox: MailboxRow) {
   // The pending command rejects by itself; an "error" event nobody hears would take the process down.
   client.on("error", () => {});
   return client;
+}
+
+const OUTLOOK_QUOTE = /^(?:-{2,} ?Original Message|_{10,}$|From:[^\n]*\n(?:Sent|Date):)/m;
+// "On ... wrote:", wrapped at most once. Bounded: the text is attacker controlled.
+const ATTRIBUTION = /^On [^\n]{0,200}?(?:\n(?!On )[^\n]{0,200}?)??wrote:[ \t]*$/m;
+const QUOTED_LINE = /^[ \t]*>.*/gm;
+
+/** The sender's own words: a reply without the history it quotes. */
+export function stripQuoted(text: string): string {
+  const cut = text.search(OUTLOOK_QUOTE);
+  const head = cut < 0 ? text : text.slice(0, cut);
+  const unquoted = head.replace(QUOTED_LINE, "");
+  // With ">" quoting they may type below or between the quotes, so only those lines go.
+  if (unquoted !== head) return unquoted.replace(ATTRIBUTION, "").trim();
+  const attribution = head.search(ATTRIBUTION);
+  return (attribution < 0 ? head : head.slice(0, attribution)).trim();
 }
 
 /** Verifies IMAP login credentials without modifying any messages. */
@@ -147,7 +164,7 @@ export async function syncMailboxInbox(mailbox: MailboxRow, now = new Date()): P
         }
         if (!lead) continue;
 
-        const classification = await classifyReply(subject, bodyText);
+        const classification = await classifyReply(subject, stripQuoted(bodyText));
         const isUnsub = classification.tag === "unsubscribe";
         const parsedDate = env?.date ? new Date(env.date) : now;
         const msgDate = Number.isNaN(parsedDate.getTime()) ? now : parsedDate;
