@@ -5,15 +5,15 @@ milestone_name: Internal Outreach Usability
 current_phase: 07
 current_phase_name: reply-and-do-not-contact
 status: executing
-stopped_at: Completed 07-01-PLAN.md
-last_updated: "2026-12-21T05:37:50.650Z"
+stopped_at: Completed 07-03-PLAN.md
+last_updated: "2026-12-21T05:50:30.630Z"
 last_activity: 2026-12-21
 last_activity_desc: Milestone v1.1 started
 progress:
   total_phases: 2
   completed_phases: 0
   total_plans: 3
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-30)
 ## Current Position
 
 Phase: 07 (reply-and-do-not-contact) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
 Last activity: 2026-12-21 — Phase 07 execution started
 
@@ -60,6 +60,7 @@ Last activity: 2026-12-21 — Phase 07 execution started
 | Phase 02 P01 | 59min | 4 tasks | 17 files |
 | Phase 06 P01 | ~1h | 3 tasks | 13 files |
 | Phase 07 P01 | 62min | 3 tasks | 18 files |
+| Phase 07 P03 | 11min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -77,6 +78,7 @@ Recent decisions affecting current work:
 - [Phase 02]: A refused budget raise is taken back only on a certain refusal; 429 or unclear errors keep the record
 - [Phase 07]: campaign_leads.answered_at records an answered reply; outreach_messages.mailbox_email keeps the sending account identifiable after removal
 - [Phase 07]: A manual block sets a lead to completed, so removing it cannot restart the sequence
+- [Phase 07]: Only manual do-not-contact entries can be deleted; bounce and unsubscribe entries are permanent
 
 ### Pending Todos
 
@@ -92,7 +94,7 @@ None yet.
 - [Phase 4]: Research flag: whether Explee rejects a person_id that isn't in the campaign; webhook availability on the bought plan; CAMP-10 sender name needs the Standard plan
 - [Abuse]: One abusive tenant can get the shared Explee org banned. Research suggests domain verification and manual approval of each customer's first campaign; neither is a v1 requirement yet
 - Phase 2: not for customers before plan 02-02 (saving the budget form while lowered overwrites the chosen budget; sync and form do not yet record the provider budget)
-- [Phase 07]: Migration 0016_answered_at must be applied before the 07-01 code is deployed (and to the .env.local database, 07-03 Task 3)
+- [Phase 07]: Production still needs migration 0016_answered_at before the phase 07 code is deployed (the .env.local database was migrated by the owner, 07-03 Task 3; columns not queried)
 
 ### Roadmap Evolution
 
@@ -108,8 +110,8 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-12-21T05:37:50.639Z
-Stopped at: Completed 07-01-PLAN.md
+Last session: 2026-12-21T05:50:30.616Z
+Stopped at: Completed 07-03-PLAN.md
 Resume file: None
 
 ### Quick Tasks Completed
