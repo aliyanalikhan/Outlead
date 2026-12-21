@@ -5,16 +5,16 @@ milestone_name: Internal Outreach Usability
 current_phase: 07
 current_phase_name: reply-and-do-not-contact
 status: executing
-stopped_at: Completed 07-05-PLAN.md
-last_updated: "2026-12-21T12:36:52.969Z"
+stopped_at: Completed 07-06-PLAN.md
+last_updated: "2026-12-21T13:04:57.239Z"
 last_activity: 2026-12-21
 last_activity_desc: Milestone v1.1 started
 progress:
   total_phases: 2
   completed_phases: 1
   total_plans: 6
-  completed_plans: 5
-  percent: 0
+  completed_plans: 6
+  percent: 50
 ---
 
 # Project State
@@ -29,8 +29,8 @@ See: .planning/PROJECT.md (updated 2026-11-30)
 ## Current Position
 
 Phase: 07 (reply-and-do-not-contact) — EXECUTING
-Plan: 5 of 5
-Status: Ready to execute
+Plan: 6 of 6
+Status: All plans executed, ready for verification
 Last activity: 2026-12-21 — Phase 07 execution started
 
 ## Performance Metrics
@@ -64,6 +64,7 @@ Last activity: 2026-12-21 — Phase 07 execution started
 | Phase 07 P02 | 22min | 3 tasks | 11 files |
 | Phase 07 P04 | 17min | 3 tasks | 8 files |
 | Phase 07 P05 | 13min | 2 tasks | 4 files |
+| Phase 07 P06 | 25min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -88,6 +89,8 @@ Recent decisions affecting current work:
 - [Phase 07]: The send tick leases a claimed lead for 15 minutes through nextSendAt
 - [Phase 07]: mailboxes.last_synced_at is the last sync attempt, written before connecting
 - [Phase 07]: Only the sender's own words are classified; quoted history is stripped first
+- [Phase 07]: A refused recipient bounces the lead without a do-not-contact entry; only connection failures are undone by a successful check
+- [Phase 07]: Mail older than the account's first use is skipped; errored accounts are still synced, at most every 15 minutes
 
 ### Pending Todos
 
@@ -119,8 +122,8 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-12-21T07:09:48.825Z
-Stopped at: Completed 07-05-PLAN.md
+Last session: 2026-12-21T13:04:57.228Z
+Stopped at: Completed 07-06-PLAN.md
 Resume file: None
 
 ### Quick Tasks Completed
