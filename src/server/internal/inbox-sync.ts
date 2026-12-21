@@ -47,15 +47,25 @@ export function extractPlainText(raw: string): string {
     .slice(0, 8000);
 }
 
-/** Verifies IMAP login credentials without modifying any messages. */
-export async function verifyMailboxImap(mailbox: MailboxRow): Promise<{ ok: true } | { ok: false; error: string }> {
+function imapClient(mailbox: MailboxRow) {
   const client = new ImapFlow({
     host: mailbox.imapHost,
     port: mailbox.imapPort,
     secure: mailbox.imapPort === 993,
     auth: { user: mailbox.email, pass: decryptSecret(mailbox.appPasswordEnc) },
     logger: false,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
+  // The pending command rejects by itself; an "error" event nobody hears would take the process down.
+  client.on("error", () => {});
+  return client;
+}
+
+/** Verifies IMAP login credentials without modifying any messages. */
+export async function verifyMailboxImap(mailbox: MailboxRow): Promise<{ ok: true } | { ok: false; error: string }> {
+  const client = imapClient(mailbox);
   try {
     await client.connect();
     await client.logout();
@@ -67,13 +77,7 @@ export async function verifyMailboxImap(mailbox: MailboxRow): Promise<{ ok: true
 
 /** Polls one mailbox for new replies/bounces since `lastImapUid`. */
 export async function syncMailboxInbox(mailbox: MailboxRow, now = new Date()): Promise<{ synced: number; bounces: number }> {
-  const client = new ImapFlow({
-    host: mailbox.imapHost,
-    port: mailbox.imapPort,
-    secure: mailbox.imapPort === 993,
-    auth: { user: mailbox.email, pass: decryptSecret(mailbox.appPasswordEnc) },
-    logger: false,
-  });
+  const client = imapClient(mailbox);
 
   let synced = 0;
   let bounces = 0;
@@ -230,6 +234,8 @@ export async function syncAllInternalInboxes(now = new Date()): Promise<{
 
   for (const row of rows) {
     try {
+      // Before connecting, so a mailbox that fails or hangs still goes to the back of the queue.
+      await db.update(mailboxes).set({ lastSyncedAt: now }).where(eq(mailboxes.id, row.id));
       const res = await syncMailboxInbox(row, now);
       synced += res.synced;
       bounces += res.bounces;

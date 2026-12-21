@@ -77,7 +77,7 @@ export default async function MailboxesPage() {
                       <Badge variant={m.status === "active" ? "default" : "outline"}>{m.status}</Badge>
                       <p className="text-xs text-muted-foreground">
                         Sent today: {sentToday}/{cap} · Warmup day {ageDays} · Max cap {m.dailyCap}/day
-                        {m.lastSyncedAt ? ` · Last sync ${m.lastSyncedAt.toLocaleString()}` : ""}
+                        {m.lastSyncedAt ? ` · Last checked ${m.lastSyncedAt.toLocaleString()}` : ""}
                       </p>
                       {m.lastError && <p className="text-xs text-destructive">{m.lastError}</p>}
                     </div>

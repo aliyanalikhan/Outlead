@@ -13,10 +13,14 @@ import { truncateAll } from "../setup/db";
 import { seedAccount, seedCampaign, seedLead, seedMailbox, seedMessage } from "../setup/internal";
 
 type Incoming = { uid: number; envelope: Record<string, unknown>; source: Buffer };
-const imap = vi.hoisted(() => ({ inbox: [] as Incoming[], fail: false }));
+const imap = vi.hoisted(() => ({ inbox: [] as Incoming[], fail: false, options: {} as object }));
 
 vi.mock("imapflow", () => ({
   ImapFlow: class {
+    constructor(options: object) {
+      imap.options = options;
+    }
+    on() {}
     async connect() {
       if (imap.fail) throw new Error("IMAP is down");
     }
@@ -256,5 +260,17 @@ describe("inbox sync", () => {
     imap.fail = true;
     expect(await syncAllInternalInboxes()).toMatchObject({ checked: 1, failed: 1 });
     expect(await box(mailbox.id)).toMatchObject({ status: "paused", lastError: null });
+  });
+
+  it("moves a mailbox that fails on its first sync to the back of the queue, still paused", async () => {
+    const mailbox = await mailboxFor({ status: "paused" });
+    imap.fail = true;
+
+    expect(await syncAllInternalInboxes()).toMatchObject({ checked: 1, failed: 1 });
+
+    const row = await box(mailbox.id);
+    expect(row).toMatchObject({ status: "paused", lastError: null });
+    expect(row.lastSyncedAt).not.toBeNull();
+    expect(imap.options).toMatchObject({ connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000 });
   });
 });
