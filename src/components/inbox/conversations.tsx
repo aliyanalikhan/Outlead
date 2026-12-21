@@ -45,7 +45,7 @@ export function Conversations({
   base: string;
 }) {
   return (
-    <div className="grid min-h-[560px] overflow-hidden rounded-[10px] border bg-card lg:grid-cols-[300px_minmax(0,1fr)]">
+    <div className="grid min-h-[560px] overflow-hidden rounded-[10px] border bg-card lg:min-h-[max(560px,calc(100dvh-144px))] lg:grid-cols-[300px_minmax(0,1fr)]">
       <div className={cn("min-w-0 flex-col lg:flex lg:border-r lg:border-[#eeeeec]", open ? "hidden" : "flex")}>
         <div className="flex flex-col gap-2 border-b border-[#eeeeec] p-3">
           <div className="flex items-center justify-between gap-2">
@@ -112,7 +112,7 @@ export function Conversations({
         {open ? (
           <>
             <div className="flex items-center justify-between gap-2 border-b border-[#eeeeec] px-[22px] py-3.5 lg:col-start-1">
-              <span className="min-w-0 text-[15px] font-semibold break-words">{threadTitle}</span>
+              <span className="min-w-0 text-[15px] leading-[1.2] font-semibold break-words">{threadTitle}</span>
               <Link href={base} scroll={false} className={`lg:hidden ${LINK}`}>
                 Close
               </Link>

@@ -56,7 +56,7 @@ export function ReplyForm({
             if (!pending && !e.repeat) e.currentTarget.form?.requestSubmit();
           }}
           placeholder="Write your reply…"
-          className="block field-sizing-content min-h-12 w-full resize-none bg-transparent px-3.5 py-3 text-base break-words outline-none placeholder:text-muted-foreground md:text-sm"
+          className="block field-sizing-content min-h-18 w-full resize-none bg-transparent px-3.5 py-3 text-base break-words outline-none placeholder:text-muted-foreground focus-visible:outline-none! md:text-[13.5px]"
         />
         {state.error && (
           <div className="px-2.5 pb-2">
@@ -64,12 +64,12 @@ export function ReplyForm({
           </div>
         )}
         <div className="flex items-center gap-3 border-t border-[#eeeeec] px-2.5 py-2">
-          {from && <span className="min-w-0 pl-1 text-[12.5px] break-all text-muted-foreground">From {from}</span>}
+          {from && <span className="min-w-0 text-[12.5px] break-all text-muted-foreground">From {from}</span>}
           <button
             type="submit"
             disabled={pending}
             aria-label={pending ? undefined : "Send reply"}
-            className="ml-auto flex shrink-0 items-center gap-2 rounded-md bg-foreground px-3.5 py-1.5 text-sm font-medium text-background outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
+            className="ml-auto flex shrink-0 items-center gap-1 rounded-md bg-foreground px-3.5 py-1.5 font-medium text-background outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
           >
             {pending ? (
               <>

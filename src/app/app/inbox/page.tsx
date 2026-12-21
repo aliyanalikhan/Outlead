@@ -3,21 +3,18 @@ import Link from "next/link";
 import { z } from "zod";
 import { LockedSection } from "@/components/app-shell/locked-section";
 import { PageTitle } from "@/components/app-shell/page-title";
-import { FormAlert, LINK } from "@/components/auth/auth-ui";
+import { LINK } from "@/components/auth/auth-ui";
 import { Conversations } from "@/components/inbox/conversations";
-import { ReplyForm } from "@/components/inbox/thread-controls";
+import { InternalThread, leadName } from "@/components/inbox/internal-thread";
 import { ThreadView } from "@/components/inbox/thread-view";
 import { AutoRefresh } from "@/components/outreach/forms";
 import { ProjectState } from "@/components/overview/project-state";
 import { CampaignPicker } from "@/components/setup/campaign-picker";
 import { orNull } from "@/components/setup/fallback";
-import { Badge } from "@/components/ui/badge";
 import { Pager } from "@/components/ui/pager";
 import { ensureAccount } from "@/db/ensure-account";
-import { formatWhen } from "@/lib/format";
 import { parseOpen } from "@/lib/open-thread";
 import { getThread, listInbox } from "@/server/gateway";
-import { sendInternalReplyAction } from "@/server/internal/actions";
 import { isInternalProvider } from "@/server/internal/config";
 import { getReplyState } from "@/server/internal/reply";
 import { getInternalLeadWithMessages, listInternalInbox } from "@/server/internal/service";
@@ -33,6 +30,32 @@ const TABS = [
 ] as const;
 const LIMIT = 50;
 
+const EMPTY = {
+  need_reply: ["You're all caught up", "Replies waiting for your answer appear here. Answering clears them."],
+  replied: ["No answered conversations yet", "Conversations move here after you answer them."],
+  sent: ["No emails sent yet", "Emails appear here once a campaign starts sending."],
+} as const;
+
+function Tabs({ tab, href }: { tab: string; href: (next: { tab: string }) => string }) {
+  return (
+    <nav aria-label="Inbox tabs" className="flex flex-wrap items-center gap-1.5 text-xs">
+      {TABS.map((t) => (
+        <Link
+          key={t.key}
+          href={href({ tab: t.key })}
+          aria-current={t.key === tab ? "page" : undefined}
+          className={`rounded-md border px-2.5 py-1 ${t.key === tab ? "border-foreground bg-foreground text-background" : "bg-card"}`}
+        >
+          {t.label}
+        </Link>
+      ))}
+      <Link href="/app/hot-leads" className={`ml-auto ${LINK}`}>
+        Hot leads
+      </Link>
+    </nav>
+  );
+}
+
 export default async function InboxPage({
   searchParams,
 }: {
@@ -43,118 +66,75 @@ export default async function InboxPage({
   const accountId = await ensureAccount(user.id);
   const tab = TABS.find((t) => t.key === sp.tab)?.key ?? "need_reply";
 
+  const offset = /^\d{1,7}$/.test(sp.offset ?? "") ? Number(sp.offset) : 0;
+
   if (isInternalProvider()) {
-    const { leads } = await listInternalInbox(accountId, tab);
     // No auto-select: after a send the row leaves "Needs reply" and the thread must not jump to another lead.
-    const activeLeadId = z.guid().safeParse(sp.open).data;
-    const thread = activeLeadId ? await getInternalLeadWithMessages(accountId, activeLeadId) : null;
-    // Only the from string goes to the client: the mailbox row holds the encrypted password.
+    const openId = z.guid().safeParse(sp.open).data ?? null;
+    const [result, thread] = await Promise.all([
+      listInternalInbox(accountId, tab, { offset, limit: LIMIT }),
+      openId ? getInternalLeadWithMessages(accountId, openId) : null,
+    ]);
+    // Only the from string goes further: the mailbox row holds the encrypted password.
     const reply = thread ? await getReplyState(accountId, thread.lead, thread.messages) : null;
+    const href = (next: { tab?: string; offset?: number }) =>
+      `/app/inbox?tab=${next.tab ?? tab}&offset=${next.offset ?? 0}`;
+    const [heading, body] = EMPTY[tab];
 
     return (
       <>
         <AutoRefresh seconds={60} />
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <PageTitle>Inbox</PageTitle>
-          <Link href="/app/hot-leads" className={`text-sm ${LINK}`}>
-            Hot leads →
-          </Link>
-        </div>
-        <nav aria-label="Inbox tabs" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs">
-          {TABS.map((t) => (
-            <Link
-              key={t.key}
-              href={`/app/inbox?tab=${t.key}`}
-              aria-current={t.key === tab ? "page" : undefined}
-              className={`rounded-md border px-2.5 py-1 ${t.key === tab ? "border-foreground bg-foreground text-background" : "bg-card"}`}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </nav>
-
-        <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-          <div className="divide-y rounded-[12px] border bg-card">
-            {leads.length === 0 ? (
-              <p className="p-5 text-sm text-muted-foreground">No conversations here yet.</p>
-            ) : (
-              leads.map((l) => {
-                const selected = l.id === activeLeadId;
-                return (
-                  <Link
-                    key={l.id}
-                    href={`/app/inbox?tab=${tab}&open=${l.id}`}
-                    className={`block px-4 py-3 text-sm ${selected ? "bg-muted/60" : "hover:bg-muted/30"}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium">
-                        {[l.firstName, l.lastName].filter(Boolean).join(" ") || l.companyName || l.email}
-                      </span>
-                      {l.leadTag && <Badge variant={l.leadTag === "hot" ? "default" : "outline"}>{l.leadTag}</Badge>}
-                    </div>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{l.email}</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      {formatWhen((l.repliedAt ?? l.lastSentAt)?.toISOString() ?? null)}
-                    </p>
-                  </Link>
-                );
-              })
-            )}
-          </div>
-
-          <div className="rounded-[12px] border bg-card p-5">
-            {!thread ? (
-              <p className="text-sm text-muted-foreground">Select a conversation to view messages.</p>
-            ) : (
-              <div className="flex flex-col gap-4">
-                <div className="border-b pb-3">
-                  <h2 className="font-semibold">
-                    {[thread.lead.firstName, thread.lead.lastName].filter(Boolean).join(" ") ||
-                      thread.lead.companyName ||
-                      thread.lead.email}
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    {thread.lead.email}
-                    {thread.lead.companyName ? ` · ${thread.lead.companyName}` : ""}
-                  </p>
-                </div>
-                {thread.messages.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No messages logged yet.</p>
-                ) : (
-                  <div className="flex flex-col gap-3">
-                    {thread.messages.map((m) => (
-                      <div
-                        key={m.id}
-                        className={`rounded-lg border p-3 text-sm ${m.direction === "inbound" ? "bg-muted/40" : "bg-background"}`}
-                      >
-                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                          <span className="font-medium text-foreground">
-                            {m.direction === "inbound" ? `Reply from ${m.fromEmail}` : `Sent from ${m.fromEmail}`}
-                          </span>
-                          <span>{formatWhen(m.sentAt.toISOString())}</span>
-                        </div>
-                        <p className="mb-1 text-xs font-medium">{m.subject}</p>
-                        <p className="whitespace-pre-wrap text-sm">{m.bodyText}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {reply?.refusal ? (
-                  <FormAlert neutral message={reply.refusal.message} />
-                ) : (
-                  reply && (
-                    <ReplyForm
-                      key={thread.lead.id}
-                      action={sendInternalReplyAction}
-                      fields={{ leadId: thread.lead.id }}
-                      from={reply.from}
-                    />
-                  )
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+        <Conversations
+          title="Inbox"
+          count={result.total}
+          filters={<Tabs tab={tab} href={href} />}
+          items={result.leads.map((l) => ({
+            key: l.id,
+            open: l.id,
+            name: leadName(l),
+            snippet:
+              l.leadTag === "unsubscribe"
+                ? "Unsubscribed"
+                : l.status === "bounced"
+                  ? "Bounced"
+                  : l.latestReply !== null
+                    ? (l.latestReply.trim().split("\n")[0] ?? "")
+                    : [l.companyName, "no reply yet"].filter(Boolean).join(" · "),
+            at:
+              [l.repliedAt, l.lastSentAt]
+                .flatMap((d) => d?.toISOString() ?? [])
+                .sort()
+                .at(-1) ?? null,
+            marked: l.leadTag === "hot",
+            markedLabel: "Hot",
+          }))}
+          empty={
+            <>
+              <p className="text-base font-medium text-foreground">{heading}</p>
+              <p className="mt-1.5 mb-4 leading-normal">{body}</p>
+              {tab === "need_reply" && (
+                <Link
+                  href={href({ tab: "sent" })}
+                  className="inline-block rounded-[7px] border border-foreground px-3 py-[7px] font-medium text-foreground"
+                >
+                  See who replied →
+                </Link>
+              )}
+              {tab === "sent" && (
+                <Link href="/app/mailboxes" className={LINK}>
+                  Go to Sending accounts
+                </Link>
+              )}
+            </>
+          }
+          footer={<Pager offset={offset} limit={LIMIT} hasMore={result.hasMore} href={(o) => href({ offset: o })} />}
+          open={openId}
+          threadTitle={thread ? leadName(thread.lead) : "Conversation"}
+          thread={
+            thread && reply && <InternalThread {...thread} refusal={reply.refusal} from={reply.from} />
+          }
+          base={href({ offset })}
+        />
       </>
     );
   }
@@ -170,7 +150,6 @@ export default async function InboxPage({
     );
   }
 
-  const offset = /^\d{1,7}$/.test(sp.offset ?? "") ? Number(sp.offset) : 0;
   // Without a campaign in the address the inbox shows all of them.
   const campaignId = context.state === "ready" && sp.campaign ? (context.selected ?? undefined) : undefined;
   const open = parseOpen(sp.open);
@@ -195,21 +174,7 @@ export default async function InboxPage({
                 <CampaignPicker campaigns={context.campaigns} selected={campaignId ?? null} basePath="/app/inbox" allLabel="All campaigns" />
               </div>
             )}
-            <nav aria-label="Inbox tabs" className="flex flex-wrap items-center gap-1.5 text-xs">
-              {TABS.map((t) => (
-                <Link
-                  key={t.key}
-                  href={href({ tab: t.key })}
-                  aria-current={t.key === tab ? "page" : undefined}
-                  className={`rounded-md border px-2.5 py-1 ${t.key === tab ? "border-foreground bg-foreground text-background" : "bg-card"}`}
-                >
-                  {t.label}
-                </Link>
-              ))}
-              <Link href="/app/hot-leads" className={`ml-auto ${LINK}`}>
-                Hot leads
-              </Link>
-            </nav>
+            <Tabs tab={tab} href={href} />
           </>
         }
         items={(result?.contacts ?? []).map((c, i) => {
