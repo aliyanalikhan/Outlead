@@ -357,4 +357,37 @@ describe("inbox sync", () => {
 
     expect((await reload(lead.id)).status).toBe("replied");
   });
+
+  it("adds no entry for our own subject coming back or for quoted HTML", async () => {
+    const mailbox = await mailboxFor();
+    const lead = await seedLead(campaign, { status: "contacted", currentStep: 1, lastSentAt: new Date() });
+    const subject = "Cut your unsubscribe rate";
+    await seedMessage(lead, { mailboxId: mailbox.id, subject });
+    const titled = (uid: number, title: string, body: string) => {
+      const msg = incoming(uid, lead.email, body);
+      return { ...msg, envelope: { ...msg.envelope, subject: title } };
+    };
+    imap.inbox = [
+      titled(1, `Re: ${subject}`, "<div>Sounds great</div><blockquote>Reply unsubscribe to opt out</blockquote>"),
+      titled(2, `Automatic reply: ${subject}`, "I am back on Monday"),
+    ];
+
+    expect(await syncAllInternalInboxes()).toMatchObject({ synced: 2 });
+
+    expect(await suppressionHits(accountId, lead.email)).toEqual([]);
+    expect((await reload(lead.id)).status).toBe("replied");
+  });
+
+  it("blocks an address that sends only the subject unsubscribe", async () => {
+    const mailbox = await mailboxFor();
+    const lead = await seedLead(campaign, { status: "contacted", currentStep: 1, lastSentAt: new Date() });
+    // A sent subject that is part of the word must not eat it.
+    await seedMessage(lead, { mailboxId: mailbox.id, subject: "subscribe" });
+    const msg = incoming(1, lead.email, "");
+    imap.inbox = [{ ...msg, envelope: { ...msg.envelope, subject: "unsubscribe" } }];
+
+    await syncAllInternalInboxes();
+
+    expect(await suppressionHits(accountId, lead.email)).toMatchObject([{ reason: "unsubscribe" }]);
+  });
 });

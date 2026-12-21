@@ -61,6 +61,48 @@ describe("ai template and reply heuristics", () => {
   });
 });
 
+describe("only the lead's own words", () => {
+  const html = (...lines: string[]) => `Content-Type: text/html; charset=utf-8\r\n\r\n${lines.join("\r\n")}`;
+  const ownWords = (raw: string) => stripQuoted(extractPlainText(raw, true));
+  const optOut = "Reply unsubscribe to opt out";
+
+  it("drops the blockquote of an HTML reply but stores it", () => {
+    const raw = html("<div>Sounds great, Tuesday works</div>", `<blockquote type="cite">${optOut}</blockquote>`);
+    expect(ownWords(raw)).toBe("Sounds great, Tuesday works");
+    expect(extractPlainText(raw)).toContain("opt out");
+  });
+
+  it("drops everything inside nested blockquotes", () => {
+    const raw = html("<div>Yes</div><blockquote>Hi<blockquote>Old</blockquote>", `${optOut}</blockquote>`);
+    expect(ownWords(raw)).toBe("Yes");
+  });
+
+  it("cuts an HTML header block that has no blockquote", () => {
+    const raw = html("<div>Yes please</div><div><b>From:</b> Me<br><b>Sent:</b> Monday<br>", `${optOut}</div>`);
+    expect(ownWords(raw)).toBe("Yes please");
+  });
+
+  it("keeps what is typed below the quote", () => {
+    const raw = html(`<blockquote>${optOut}</blockquote>`, "<p>unsubscribe me</p>");
+    expect(ownWords(raw)).toBe("unsubscribe me");
+  });
+
+  it("does not read an address in angle brackets as a paragraph tag", () => {
+    const attribution = "On Monday, Pat <pat.smith@example.test> wrote:";
+    const raw = `Subject: Re\r\n\r\nYes please\r\n${attribution}\r\n${optOut}`;
+    expect(extractPlainText(raw, true)).toContain("On Monday, Pat wrote:");
+    expect(ownWords(raw)).toBe("Yes please");
+  });
+
+  it("matches opt-out phrases as whole words", () => {
+    const tag = (body: string) => heuristicClassifyReply("Re: Hi", body).tag;
+    expect(tag("Can your tool remove metadata?")).not.toBe("unsubscribe");
+    for (const body of ["Please remove me", "I want to be unsubscribed", "Unsubscribe."]) {
+      expect(tag(body)).toBe("unsubscribe");
+    }
+  });
+});
+
 describe("bounce detection and parsing", () => {
   it("detects bounces and extracts the failed recipient", () => {
     expect(isBounceMessage("mailer-daemon@googlemail.com", "Delivery Status Notification (Failure)")).toBe(true);
