@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatWhen } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { getThread } from "@/server/gateway";
+import { sendReplyAction } from "@/server/inbox/actions";
 
 const BLOCKED: Record<string, string> = {
   unsubscribe: "This contact unsubscribed, so you can't reply.",
@@ -59,13 +60,13 @@ export function ThreadView({
             )}
           </article>
         ))}
-        <div className="rounded-xl border border-foreground bg-card p-4">
-          {thread.canReply ? (
-            <ReplyForm campaignId={campaignId} personId={personId} />
-          ) : (
+        {thread.canReply ? (
+          <ReplyForm action={sendReplyAction} fields={{ campaignId, personId }} />
+        ) : (
+          <div className="rounded-xl border border-foreground bg-card p-4">
             <FormAlert neutral message={BLOCKED[thread.replyBlockedReason ?? ""] ?? "You can't reply to this contact."} />
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       <aside className="flex h-fit min-w-0 flex-col gap-4 rounded-[10px] border bg-background p-[18px]">

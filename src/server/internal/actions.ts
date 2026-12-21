@@ -6,10 +6,12 @@ import { z } from "zod";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
 import { companyProfiles, internalCampaigns, mailboxes } from "@/db/schema";
+import { runAction, type FormState } from "@/server/outreach/run";
 import { requireUser } from "@/server/session";
 import { verifyMailboxImap } from "./inbox-sync";
 import { addMailbox, deleteMailbox, setMailboxStatus } from "./mailboxes";
 import { verifyMailboxSmtp } from "./mailer";
+import { sendInternalReply } from "./reply";
 import {
   createInternalCampaign,
   discoverAndEnrichLeads,
@@ -375,4 +377,16 @@ export async function discoverLeadsAction(
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Lead search failed." };
   }
+}
+
+export async function sendInternalReplyAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return runAction(
+    "",
+    async (accountId) => {
+      await sendInternalReply(accountId, String(formData.get("leadId") ?? ""), String(formData.get("body") ?? ""));
+      // Only after success: a re-render on refusal would swap the composer and drop the typed text.
+      revalidatePath("/app/inbox");
+    },
+    [],
+  );
 }

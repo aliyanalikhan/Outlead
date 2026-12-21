@@ -29,6 +29,9 @@ export function warmupDay(warmupStartedAt: Date, now = new Date()): number {
 /** Current UTC date as YYYY-MM-DD. */
 export const utcDate = (now = new Date()) => now.toISOString().slice(0, 10);
 
+/** The address recipients see: the alias when the account has one, else the login address. */
+export const sendingAddress = (mailbox: Pick<MailboxRow, "email" | "fromEmail">) => mailbox.fromEmail || mailbox.email;
+
 /** Strip encrypted credentials before returning mailbox rows to any UI or action. */
 export function toPublicMailbox(row: MailboxRow): PublicMailbox {
   const { appPasswordEnc: _omitted, ...pub } = row;

@@ -432,6 +432,8 @@ export const campaignLeads = pgTable(
     nextSendAt: ts("next_send_at"),
     lastSentAt: ts("last_sent_at"),
     repliedAt: ts("replied_at"),
+    /** Set by our own reply to a lead who wrote back; a new message from them clears it. */
+    answeredAt: ts("answered_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [
@@ -469,6 +471,8 @@ export const outreachMessages = pgTable(
       .notNull()
       .references(() => campaignLeads.id, { onDelete: "cascade" }),
     mailboxId: uuid("mailbox_id").references(() => mailboxes.id, { onDelete: "set null" }),
+    /** Sending account's login address: still identifies it after removal nulls mailboxId. */
+    mailboxEmail: text("mailbox_email"),
     direction: text("direction").notNull(),
     stepNumber: smallint("step_number"),
     messageId: text("message_id").notNull().unique(),

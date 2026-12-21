@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import {
   campaignLeads,
@@ -730,10 +730,12 @@ export async function listInternalInbox(accountId: string, tab: "need_reply" | "
           .where(
             and(
               eq(campaignLeads.accountId, accountId),
-              inArray(campaignLeads.status, tab === "need_reply" ? ["replied"] : ["replied", "unsubscribed"]),
+              ...(tab === "need_reply"
+                ? [eq(campaignLeads.status, "replied"), isNull(campaignLeads.answeredAt)]
+                : [isNotNull(campaignLeads.answeredAt)]),
             ),
           )
-          .orderBy(desc(campaignLeads.repliedAt))
+          .orderBy(desc(tab === "need_reply" ? campaignLeads.repliedAt : campaignLeads.answeredAt))
           .limit(100);
 
   return leads;

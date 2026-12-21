@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { z } from "zod";
 import { LockedSection } from "@/components/app-shell/locked-section";
 import { PageTitle } from "@/components/app-shell/page-title";
-import { LINK } from "@/components/auth/auth-ui";
+import { FormAlert, LINK } from "@/components/auth/auth-ui";
 import { Conversations } from "@/components/inbox/conversations";
+import { ReplyForm } from "@/components/inbox/thread-controls";
 import { AutoRefresh } from "@/components/outreach/forms";
 import { ProjectState } from "@/components/overview/project-state";
 import { CampaignPicker } from "@/components/setup/campaign-picker";
@@ -14,7 +16,9 @@ import { ensureAccount } from "@/db/ensure-account";
 import { formatWhen } from "@/lib/format";
 import { parseOpen } from "@/lib/open-thread";
 import { getThread, listInbox } from "@/server/gateway";
+import { sendInternalReplyAction } from "@/server/internal/actions";
 import { isInternalProvider } from "@/server/internal/config";
+import { getReplyState } from "@/server/internal/reply";
 import { getInternalLeadWithMessages, listInternalInbox } from "@/server/internal/service";
 import { requireUser } from "@/server/session";
 import { loadSetupContext } from "@/server/setup/context";
@@ -40,8 +44,11 @@ export default async function InboxPage({
 
   if (isInternalProvider()) {
     const leads = await listInternalInbox(accountId, tab);
-    const activeLeadId = sp.open && /^[0-9a-f-]{36}$/i.test(sp.open) ? sp.open : leads[0]?.id;
+    // No auto-select: after a send the row leaves "Needs reply" and the thread must not jump to another lead.
+    const activeLeadId = z.guid().safeParse(sp.open).data;
     const thread = activeLeadId ? await getInternalLeadWithMessages(accountId, activeLeadId) : null;
+    // Only the from string goes to the client: the mailbox row holds the encrypted password.
+    const reply = thread ? await getReplyState(accountId, thread.lead, thread.messages) : null;
 
     return (
       <>
@@ -130,6 +137,18 @@ export default async function InboxPage({
                       </div>
                     ))}
                   </div>
+                )}
+                {reply?.refusal ? (
+                  <FormAlert neutral message={reply.refusal.message} />
+                ) : (
+                  reply && (
+                    <ReplyForm
+                      key={thread.lead.id}
+                      action={sendInternalReplyAction}
+                      fields={{ leadId: thread.lead.id }}
+                      from={reply.from}
+                    />
+                  )
                 )}
               </div>
             )}
