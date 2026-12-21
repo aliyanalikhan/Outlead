@@ -23,7 +23,7 @@ Two phases on top of the existing internal pipeline (`src/server/internal/`). Ph
   3. A reply to an unsubscribed, bounced or blocked lead is refused by the server
   4. A user can add and remove blocked emails and domains, cannot remove unsubscribe entries, and sees only their own entries
 
-**Plans**: 4/5 plans executed
+**Plans**: 5/5 plans executed
 
 Plans:
 **Wave 1**
@@ -41,7 +41,7 @@ Plans:
 **Gap closure** *(from 07-VERIFICATION.md and 07-REVIEW.md)*
 
 - [x] 07-04-PLAN.md — Only one bare address is ever emailed; overlapping ticks send once (gap wave 1)
-- [ ] 07-05-PLAN.md — A broken mailbox cannot stall inbox sync; quoted text is not an opt-out (gap wave 2, after 07-04)
+- [x] 07-05-PLAN.md — A broken mailbox cannot stall inbox sync; quoted text is not an opt-out (gap wave 2, after 07-04)
 
 **UI hint**: yes
 
@@ -63,5 +63,5 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 7. Reply and Do Not Contact | 4/5 | In Progress|  |
+| 7. Reply and Do Not Contact | 5/5 | In Progress|  |
 | 8. Lead Views and Account Editing | 0/TBD | Not started | - |
