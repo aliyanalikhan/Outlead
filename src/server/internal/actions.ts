@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
-import { mailboxes } from "@/db/schema";
+import { companyProfiles, internalCampaigns, mailboxes } from "@/db/schema";
 import { requireUser } from "@/server/session";
 import { verifyMailboxImap } from "./inbox-sync";
 import { addMailbox, deleteMailbox, setMailboxStatus } from "./mailboxes";
@@ -13,9 +13,13 @@ import { verifyMailboxSmtp } from "./mailer";
 import {
   createInternalCampaign,
   discoverAndEnrichLeads,
+  discoverFromAllSources,
   importInternalCsvLeads,
+  importInternalDatasetLeads,
   saveCampaignStep,
   setInternalCampaignStatus,
+  suggestCampaignsFromBusiness,
+  type SuggestedCampaign,
 } from "./service";
 
 export type InternalActionState = { error?: string; ok?: string };
@@ -160,6 +164,148 @@ export async function saveStepAction(
   }
 }
 
+export type SuggestActionState = {
+  error?: string;
+  summary?: string;
+  suggestions?: SuggestedCampaign[];
+};
+
+export type LaunchWizardState = {
+  error?: string;
+  campaignId?: string;
+  name?: string;
+  found?: number;
+  imported?: number;
+  skipped?: number;
+};
+
+export async function suggestCampaignsAction(
+  _prev: SuggestActionState,
+  formData: FormData,
+): Promise<SuggestActionState> {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  const website = String(formData.get("website") ?? "").trim();
+  const details = String(formData.get("details") ?? "").trim();
+  if (!website && !details) {
+    return { error: "Enter your website URL or a short description of your business." };
+  }
+  try {
+    const result = await suggestCampaignsFromBusiness({ accountId, website, details });
+    return { summary: result.summary, suggestions: result.suggestions };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not analyze your business right now." };
+  }
+}
+
+export async function saveInternalProfileAction(
+  _prev: InternalActionState,
+  formData: FormData,
+): Promise<InternalActionState> {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  const about = String(formData.get("about") ?? "").trim().slice(0, 2000);
+  const facts = String(formData.get("facts") ?? "").trim().slice(0, 3000);
+  const avoid = String(formData.get("avoid") ?? "").trim().slice(0, 1500);
+  const meetingLink = String(formData.get("meetingLink") ?? "").trim().slice(0, 300);
+  if (meetingLink && !/^https:\/\//i.test(meetingLink)) {
+    return { error: "Meeting link must start with https:// (or leave blank)." };
+  }
+  await db
+    .insert(companyProfiles)
+    .values({ accountId, about, facts, avoid, meetingLink })
+    .onConflictDoUpdate({
+      target: companyProfiles.accountId,
+      set: { about, facts, avoid, meetingLink, updatedAt: new Date() },
+    });
+  revalidatePath("/app/setup/company");
+  return { ok: "Company profile saved. AI campaigns and emails now use these details." };
+}
+
+export async function saveInternalTargetingAction(
+  _prev: InternalActionState,
+  formData: FormData,
+): Promise<InternalActionState> {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  const campaignId = String(formData.get("campaignId") ?? "");
+  const offer = String(formData.get("offer") ?? "").trim().slice(0, 1000);
+  const targetingBrief = String(formData.get("targetingBrief") ?? "").trim().slice(0, 2000);
+  const instructions = String(formData.get("instructions") ?? "").trim().slice(0, 2000);
+  await db
+    .update(internalCampaigns)
+    .set({ offer, targetingBrief, instructions, updatedAt: new Date() })
+    .where(and(eq(internalCampaigns.id, campaignId), eq(internalCampaigns.accountId, accountId)));
+  revalidatePath("/app/setup/targeting");
+  return { ok: "Targeting saved. Future emails and discovery use these settings." };
+}
+
+export async function saveInternalScheduleAction(
+  _prev: InternalActionState,
+  formData: FormData,
+): Promise<InternalActionState> {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  const campaignId = String(formData.get("campaignId") ?? "");
+  const allowed = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+  const sendDays = formData
+    .getAll("sendDays")
+    .map((v) => String(v).toLowerCase())
+    .filter((v) => allowed.includes(v));
+  if (sendDays.length === 0) return { error: "Select at least one sending day." };
+  const dailyLimit = Math.min(200, Math.max(0, Number(formData.get("dailyLimit") ?? 75)));
+  await db
+    .update(internalCampaigns)
+    .set({ sendDays, dailyLimit, updatedAt: new Date() })
+    .where(and(eq(internalCampaigns.id, campaignId), eq(internalCampaigns.accountId, accountId)));
+  revalidatePath("/app/setup/schedule");
+  return { ok: "Sending schedule saved." };
+}
+
+export async function launchSuggestedCampaignAction(
+  _prev: LaunchWizardState,
+  formData: FormData,
+): Promise<LaunchWizardState> {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  const name = String(formData.get("name") ?? "").trim();
+  const offer = String(formData.get("offer") ?? "").trim();
+  const instructions = String(formData.get("instructions") ?? "").trim();
+  const searchQuery = String(formData.get("searchQuery") ?? "").trim();
+  const subjectTemplate = String(formData.get("subjectTemplate") ?? "").trim();
+  const bodyTemplate = String(formData.get("bodyTemplate") ?? "").trim();
+
+  if (!name || !searchQuery) return { error: "Missing campaign name or target search query." };
+
+  try {
+    const campaign = await createInternalCampaign(accountId, { name, offer, instructions });
+    if (subjectTemplate || bodyTemplate) {
+      await saveCampaignStep(accountId, campaign.id, {
+        stepNumber: 1,
+        delayDays: 0,
+        subjectTemplate: subjectTemplate || "Quick question for {{company}}",
+        bodyTemplate: bodyTemplate || "Hi {{first_name}},\n\nNoticed {{company}} and wanted to share a quick idea.\n\nWorth a brief chat?",
+        useAiPersonalization: true,
+      });
+    }
+    const found = await discoverFromAllSources(accountId, campaign.id, {
+      query: searchQuery,
+      fetchCount: 500,
+    });
+    revalidatePath("/app/campaigns");
+    revalidatePath("/app/mailboxes");
+    return {
+      campaignId: campaign.id,
+      name: campaign.name,
+      found: found.found,
+      imported: found.imported,
+      skipped: found.skipped,
+    };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not create campaign and discover leads." };
+  }
+}
+
 export async function importInternalCsvAction(
   _prev: InternalActionState,
   formData: FormData,
@@ -167,14 +313,40 @@ export async function importInternalCsvAction(
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
   const campaignId = String(formData.get("campaignId") ?? "");
-  const csv = String(formData.get("csv") ?? "");
-  if (!csv.trim()) return { error: "Paste CSV rows (email,first_name,last_name,company_name)." };
+  const file = formData.get("csvFile");
+  let csv = String(formData.get("csv") ?? "");
+  if (file instanceof File && file.size > 0) {
+    if (file.size > 10 * 1024 * 1024) return { error: "CSV file must be 10 MB or smaller." };
+    csv = await file.text();
+  }
+  if (!csv.trim()) return { error: "Upload a CSV file or paste rows (email,first_name,last_name,company)." };
   try {
     const res = await importInternalCsvLeads(accountId, campaignId, csv);
     revalidatePath("/app/mailboxes");
-    return { ok: `Imported ${res.imported} leads (${res.skipped} skipped / failed MX).` };
+    revalidatePath("/app/campaigns");
+    return { ok: `Imported ${res.imported} verified leads from ${res.found} rows (${res.skipped} skipped).` };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Import failed." };
+  }
+}
+
+export async function importInternalDatasetAction(
+  _prev: InternalActionState,
+  formData: FormData,
+): Promise<InternalActionState> {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  const campaignId = String(formData.get("campaignId") ?? "");
+  const datasetId = String(formData.get("datasetId") ?? "").trim();
+  const limit = Math.min(10_000, Math.max(1, Number(formData.get("limit") ?? 5000)));
+  if (!datasetId) return { error: "Enter a lead list dataset ID." };
+  try {
+    const res = await importInternalDatasetLeads(accountId, campaignId, datasetId, limit);
+    revalidatePath("/app/mailboxes");
+    revalidatePath("/app/campaigns");
+    return { ok: `Synced ${res.imported} verified leads from ${res.found} records (${res.skipped} skipped).` };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Dataset sync failed." };
   }
 }
 
@@ -185,18 +357,22 @@ export async function discoverLeadsAction(
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
   const campaignId = String(formData.get("campaignId") ?? "");
-  const provider = String(formData.get("provider") ?? "tavily");
+  const mode = String(formData.get("provider") ?? "all");
   const query = String(formData.get("query") ?? "").trim();
   if (!query) return { error: "Enter a search query." };
   try {
-    const res = await discoverAndEnrichLeads(accountId, campaignId, {
-      provider: provider === "serper" ? "serper" : "tavily",
-      query,
-      limit: 10,
-    });
+    const res =
+      mode === "all"
+        ? await discoverFromAllSources(accountId, campaignId, { query, fetchCount: 500 })
+        : await discoverAndEnrichLeads(accountId, campaignId, {
+            provider: mode === "deep" || mode === "serper" ? "serper" : "tavily",
+            query,
+            limit: 20,
+          });
     revalidatePath("/app/mailboxes");
-    return { ok: `Found ${res.found} domains, imported ${res.imported} verified leads (${res.skipped} skipped).` };
+    revalidatePath("/app/campaigns");
+    return { ok: `Scanned ${res.found} records, added ${res.imported} verified leads (${res.skipped} skipped).` };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Discovery failed." };
+    return { error: err instanceof Error ? err.message : "Lead search failed." };
   }
 }

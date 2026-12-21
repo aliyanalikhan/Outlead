@@ -5,6 +5,7 @@ import {
   accounts,
   campaignLeads,
   campaignSteps,
+  companyProfiles,
   internalCampaigns,
   outreachMessages,
   suppressionEntries,
@@ -125,10 +126,28 @@ export async function runInternalSendTick(
       .orderBy(desc(outreachMessages.sentAt))
       .limit(1);
 
+    const [profile] = await db
+      .select()
+      .from(companyProfiles)
+      .where(eq(companyProfiles.accountId, campaign.accountId))
+      .limit(1);
+
+    const profileParts = [
+      profile?.about ? `About sender company: ${profile.about}` : "",
+      profile?.facts ? `Key facts: ${profile.facts}` : "",
+      profile?.avoid ? `Things to avoid: ${profile.avoid}` : "",
+      profile?.meetingLink ? `Meeting link (only if natural): ${profile.meetingLink}` : "",
+      campaign.offer ? `Offer: ${campaign.offer}` : "",
+      campaign.targetingBrief ? `Target audience: ${campaign.targetingBrief}` : "",
+      campaign.instructions ? `Instructions: ${campaign.instructions}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
     const copy = await personalizeEmail({
       subjectTemplate: step.subjectTemplate,
       bodyTemplate: step.bodyTemplate,
-      instructions: campaign.instructions,
+      instructions: profileParts,
       firstName: lead.firstName,
       companyName: lead.companyName,
       jobTitle: lead.jobTitle,

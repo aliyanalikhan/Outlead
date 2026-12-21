@@ -5,6 +5,8 @@ import { LINK } from "@/components/auth/auth-ui";
 import { ensureAccount } from "@/db/ensure-account";
 import { getCustomerAnalytics } from "@/server/analytics/service";
 import type { AnalyticsWindow } from "@/server/gateway";
+import { isInternalProvider } from "@/server/internal/config";
+import { listInternalCampaigns } from "@/server/internal/service";
 import { requireUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Analytics" };
@@ -31,6 +33,58 @@ export default async function AnalyticsPage({
 
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+
+  if (isInternalProvider()) {
+    const campaigns = await listInternalCampaigns(accountId);
+    const totalLeads = campaigns.reduce((s, c) => s + c.counts.total, 0);
+    const contacted = campaigns.reduce((s, c) => s + c.counts.contacted, 0);
+    const replied = campaigns.reduce((s, c) => s + c.counts.replied, 0);
+    const hot = campaigns.reduce((s, c) => s + c.counts.hot, 0);
+    const bounced = campaigns.reduce((s, c) => s + c.counts.bounced, 0);
+    const sent = contacted + replied;
+    const replyRate = sent > 0 ? (replied / sent) * 100 : 0;
+
+    return (
+      <>
+        <PageTitle>Analytics</PageTitle>
+        <dl className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {[
+            ["Total leads", String(totalLeads)],
+            ["Contacted", String(sent)],
+            ["Replies", String(replied)],
+            ["Reply rate", `${replyRate.toFixed(1)}%`],
+            ["Hot / Bounced", `${hot} / ${bounced}`],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-[12px] border bg-card p-5">
+              <dt className="text-sm text-muted-foreground">{label}</dt>
+              <dd className="mt-1 text-2xl font-semibold">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <section className="mt-6 rounded-[12px] border bg-card p-6">
+          <h2 className="mb-3 text-base font-semibold">By campaign</h2>
+          {campaigns.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No campaign data yet.</p>
+          ) : (
+            <ul className="divide-y text-sm">
+              {campaigns.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <Link href={`/app/campaigns/${c.id}`} className={`font-medium ${LINK}`}>
+                    {c.name}
+                  </Link>
+                  <span className="text-muted-foreground">
+                    {c.counts.total} leads · {c.counts.contacted} contacted · {c.counts.replied} replies ·{" "}
+                    {c.counts.hot} hot · {c.counts.bounced} bounced
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </>
+    );
+  }
+
   const data = await getCustomerAnalytics(accountId, window);
 
   return (

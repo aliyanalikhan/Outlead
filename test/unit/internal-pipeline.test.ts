@@ -96,10 +96,15 @@ describe("enrichment and discovery helpers", () => {
     expect(extractSiteSnippet("<script>x()</script><p>We make   shoes</p>")).toBe("We make shoes");
   });
 
-  it("parses CSV leads and checks send days", () => {
+  it("parses CSV leads with BOM, quoted multi-line fields, and checks send days", () => {
     const leads = parseCsvLeads("email,first,last,company\nalex@acme.com,Alex,Lee,Acme,CEO\nbadrow");
     expect(leads).toHaveLength(1);
     expect(leads[0]).toMatchObject({ email: "alex@acme.com", firstName: "Alex", companyDomain: "acme.com" });
+
+    const multiline = '\uFEFF"company_description","company_name","email","first_name"\n"Line 1\nLine 2","Peak","hi@peak.io","Sam"';
+    const parsed = parseCsvLeads(multiline);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({ email: "hi@peak.io", firstName: "Sam", companyName: "Peak" });
 
     // 2026-12-21 is a Monday (UTC)
     expect(isSendDay(["mon", "tue"], new Date("2026-12-21T10:00:00Z"))).toBe(true);

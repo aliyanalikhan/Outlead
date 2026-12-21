@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { LockedSection } from "@/components/app-shell/locked-section";
 import { PageTitle } from "@/components/app-shell/page-title";
-import { FormAlert } from "@/components/auth/auth-ui";
+import { FormAlert, LINK } from "@/components/auth/auth-ui";
 import { ProjectState } from "@/components/overview/project-state";
 import { Conversations } from "@/components/inbox/conversations";
 import { CampaignPicker } from "@/components/setup/campaign-picker";
 import { orNull } from "@/components/setup/fallback";
+import { Badge } from "@/components/ui/badge";
 import { Pager } from "@/components/ui/pager";
 import { ensureAccount } from "@/db/ensure-account";
+import { formatWhen } from "@/lib/format";
 import { Busy } from "@/server/billing/charge";
 import { parseOpen } from "@/lib/open-thread";
 import { getThread, listCampaignLeads } from "@/server/gateway";
 import { GatewayError, NotFound } from "@/server/gateway/errors";
+import { isInternalProvider } from "@/server/internal/config";
+import { listInternalInbox } from "@/server/internal/service";
 import { requireUser } from "@/server/session";
 import { loadSetupContext } from "@/server/setup/context";
 
@@ -27,6 +32,38 @@ export default async function SentPage({
   const sp = await searchParams;
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+
+  if (isInternalProvider()) {
+    const sent = await listInternalInbox(accountId, "sent");
+    return (
+      <>
+        <PageTitle>Sent</PageTitle>
+        <div className="divide-y rounded-[12px] border bg-card">
+          {sent.length === 0 ? (
+            <p className="p-6 text-sm text-muted-foreground">No sent emails yet.</p>
+          ) : (
+            sent.map((l) => (
+              <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-6 py-3.5 text-sm">
+                <div className="min-w-0">
+                  <Link href={`/app/inbox?tab=sent&open=${l.id}`} className={`font-medium ${LINK}`}>
+                    {l.email}
+                  </Link>
+                  {l.companyName && <span className="text-muted-foreground"> · {l.companyName}</span>}
+                </div>
+                <div className="flex items-center gap-3">
+                  <Badge variant={l.leadTag === "hot" ? "default" : "outline"}>{l.leadTag ?? l.status}</Badge>
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {formatWhen((l.repliedAt ?? l.lastSentAt)?.toISOString() ?? null)}
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </>
+    );
+  }
+
   const context = await loadSetupContext(accountId, sp.campaign);
   if (context.state === "locked") return <LockedSection slug="sent" />;
   if (context.state === "project") {

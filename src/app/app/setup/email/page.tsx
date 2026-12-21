@@ -6,8 +6,13 @@ import { CampaignPicker } from "@/components/setup/campaign-picker";
 import { EmailForm } from "@/components/setup/email-form";
 import { LOAD_FAILED, orNull, SetupFallback } from "@/components/setup/fallback";
 import { MyCopyPanel } from "@/components/setup/my-copy-panel";
+import Link from "next/link";
+import { LINK } from "@/components/auth/auth-ui";
+import { InternalStepForm } from "@/components/setup/internal-setup-forms";
 import { ensureAccount } from "@/db/ensure-account";
 import { getCampaign, getMyCopy, previewCampaignEmail } from "@/server/gateway";
+import { isInternalProvider } from "@/server/internal/config";
+import { getInternalCampaignDetail, listInternalCampaigns } from "@/server/internal/service";
 import { requireUser } from "@/server/session";
 import { loadSetupContext } from "@/server/setup/context";
 import { profileBlock, splitInstructions } from "@/server/setup/instructions";
@@ -22,7 +27,58 @@ const CARD = "rounded-[12px] border bg-card p-6";
 export default async function EmailSequencePage({ searchParams }: { searchParams: Promise<{ campaign?: string }> }) {
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
-  const context = await loadSetupContext(accountId, (await searchParams).campaign);
+  const sp = await searchParams;
+
+  if (isInternalProvider()) {
+    const campaigns = await listInternalCampaigns(accountId);
+    const active = campaigns.find((c) => c.id === sp.campaign) ?? campaigns[0];
+    const detail = active ? await getInternalCampaignDetail(accountId, active.id) : null;
+    return (
+      <>
+        <PageTitle>Email sequence</PageTitle>
+        {campaigns.length > 1 && (
+          <nav className="mb-4 flex flex-wrap gap-1.5 text-xs">
+            {campaigns.map((c) => (
+              <Link
+                key={c.id}
+                href={`/app/setup/email?campaign=${c.id}`}
+                className={`rounded-md border px-2.5 py-1 ${c.id === active?.id ? "border-foreground bg-foreground text-background" : "bg-card"}`}
+              >
+                {c.name}
+              </Link>
+            ))}
+          </nav>
+        )}
+        {!active || !detail ? (
+          <p className="text-sm text-muted-foreground">
+            <Link href="/app/campaigns/new" className={LINK}>
+              Create a campaign first →
+            </Link>
+          </p>
+        ) : (
+          <div className="flex max-w-[720px] flex-col gap-4">
+            <p className="text-sm text-muted-foreground">
+              Customize your follow-up steps. Your company profile and targeting details are automatically applied when
+              AI personalization is enabled.
+            </p>
+            {detail.steps.map((s) => (
+              <InternalStepForm
+                key={s.id}
+                campaignId={active.id}
+                stepNumber={s.stepNumber}
+                delayDays={s.delayDays}
+                subjectTemplate={s.subjectTemplate}
+                bodyTemplate={s.bodyTemplate}
+                useAi={s.useAiPersonalization}
+              />
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  const context = await loadSetupContext(accountId, sp.campaign);
   if (context.state !== "ready") return <SetupFallback context={context} slug="setup-email" title="Email sequence" />;
 
   const { campaigns, selected } = context;

@@ -18,7 +18,7 @@ import { effectiveDailyCap, listMailboxes, utcDate, warmupDay } from "@/server/i
 import { listInternalCampaigns } from "@/server/internal/service";
 import { requireUser } from "@/server/session";
 
-export const metadata: Metadata = { title: "Mailboxes & Internal Pipeline" };
+export const metadata: Metadata = { title: "Sending Accounts" };
 
 export default async function MailboxesPage() {
   const user = await requireUser();
@@ -35,32 +35,31 @@ export default async function MailboxesPage() {
 
   return (
     <>
-      <PageTitle>Mailboxes &amp; Internal Outreach</PageTitle>
+      <PageTitle>Sending Accounts &amp; Campaigns</PageTitle>
       <p className="mt-1 text-sm text-muted-foreground">
-        {activeCount} active mailbox{activeCount === 1 ? "" : "es"} · Effective daily capacity today:{" "}
-        <strong>{totalCap} emails/day</strong> (auto-ramps 5 → 12 → 25/day over 2 weeks).
+        {activeCount} active account{activeCount === 1 ? "" : "s"} · Daily capacity today:{" "}
+        <strong>{totalCap} emails/day</strong> (auto-ramps safely over 2 weeks).
       </p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <section className="rounded-[12px] border bg-card p-6">
-          <h2 className="mb-3 text-base font-semibold">Add separate Gmail mailbox</h2>
+          <h2 className="mb-3 text-base font-semibold">Add sending account</h2>
           <p className="mb-4 text-xs text-muted-foreground">
-            Use a fresh, separate Google account with 2FA enabled and a 16-character App Password. Do not use
-            aliases of your main personal account.
+            Connect a dedicated sender account with an app password or mail password to increase your daily capacity.
           </p>
           <AddMailboxForm />
         </section>
 
         <section className="rounded-[12px] border bg-card p-6">
-          <h2 className="mb-3 text-base font-semibold">Create internal campaign</h2>
+          <h2 className="mb-3 text-base font-semibold">Quick campaign</h2>
           <CreateInternalCampaignForm />
         </section>
       </div>
 
       <section className="mt-6 rounded-[12px] border bg-card p-6">
-        <h2 className="mb-3 text-base font-semibold">Connected mailboxes ({mailboxList.length})</h2>
+        <h2 className="mb-3 text-base font-semibold">Connected accounts ({mailboxList.length})</h2>
         {mailboxList.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No mailboxes connected yet.</p>
+          <p className="text-sm text-muted-foreground">No sending accounts connected yet.</p>
         ) : (
           <ul className="divide-y text-sm">
             {mailboxList.map((m) => {
@@ -111,9 +110,9 @@ export default async function MailboxesPage() {
       </section>
 
       <section className="mt-6 rounded-[12px] border bg-card p-6">
-        <h2 className="mb-3 text-base font-semibold">Internal campaigns ({campaigns.length})</h2>
+        <h2 className="mb-3 text-base font-semibold">Campaigns ({campaigns.length})</h2>
         {campaigns.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No internal campaigns yet.</p>
+          <p className="text-sm text-muted-foreground">No campaigns yet.</p>
         ) : (
           <ul className="divide-y text-sm">
             {campaigns.map((c) => (

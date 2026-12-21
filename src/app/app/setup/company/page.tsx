@@ -4,8 +4,10 @@ import { FormAlert } from "@/components/auth/auth-ui";
 import { CampaignPicker } from "@/components/setup/campaign-picker";
 import { CompanyForm } from "@/components/setup/company-form";
 import { LOAD_FAILED, orNull, SetupFallback } from "@/components/setup/fallback";
+import { InternalProfileForm } from "@/components/setup/internal-setup-forms";
 import { ensureAccount } from "@/db/ensure-account";
 import { getCampaign } from "@/server/gateway";
+import { isInternalProvider } from "@/server/internal/config";
 import { requireUser } from "@/server/session";
 import { loadSetupContext } from "@/server/setup/context";
 import { splitInstructions, suggestProfile } from "@/server/setup/instructions";
@@ -18,6 +20,22 @@ export const maxDuration = 120;
 export default async function CompanyProfilePage({ searchParams }: { searchParams: Promise<{ campaign?: string }> }) {
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+
+  if (isInternalProvider()) {
+    const profile = await getProfile(accountId);
+    return (
+      <>
+        <PageTitle>Company profile</PageTitle>
+        <p className="-mt-4 mb-6 max-w-[640px] text-sm text-muted-foreground">
+          These facts guide AI campaign suggestions and every personalized email sent across your campaigns.
+        </p>
+        <section aria-label="Company facts" className="max-w-[720px] rounded-[12px] border bg-card p-6">
+          <InternalProfileForm {...profile} />
+        </section>
+      </>
+    );
+  }
+
   const context = await loadSetupContext(accountId, (await searchParams).campaign);
   if (context.state !== "ready") {
     return <SetupFallback context={context} slug="setup-company" title="Company profile" />;

@@ -8,10 +8,14 @@ import { AutoRefresh } from "@/components/outreach/forms";
 import { ProjectState } from "@/components/overview/project-state";
 import { CampaignPicker } from "@/components/setup/campaign-picker";
 import { orNull } from "@/components/setup/fallback";
+import { Badge } from "@/components/ui/badge";
 import { Pager } from "@/components/ui/pager";
 import { ensureAccount } from "@/db/ensure-account";
+import { formatWhen } from "@/lib/format";
 import { parseOpen } from "@/lib/open-thread";
 import { getThread, listInbox } from "@/server/gateway";
+import { isInternalProvider } from "@/server/internal/config";
+import { getInternalLeadWithMessages, listInternalInbox } from "@/server/internal/service";
 import { requireUser } from "@/server/session";
 import { loadSetupContext } from "@/server/setup/context";
 
@@ -32,6 +36,109 @@ export default async function InboxPage({
   const sp = await searchParams;
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+  const tab = TABS.find((t) => t.key === sp.tab)?.key ?? "need_reply";
+
+  if (isInternalProvider()) {
+    const leads = await listInternalInbox(accountId, tab);
+    const activeLeadId = sp.open && /^[0-9a-f-]{36}$/i.test(sp.open) ? sp.open : leads[0]?.id;
+    const thread = activeLeadId ? await getInternalLeadWithMessages(accountId, activeLeadId) : null;
+
+    return (
+      <>
+        <AutoRefresh seconds={60} />
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <PageTitle>Inbox</PageTitle>
+          <Link href="/app/hot-leads" className={`text-sm ${LINK}`}>
+            Hot leads →
+          </Link>
+        </div>
+        <nav aria-label="Inbox tabs" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs">
+          {TABS.map((t) => (
+            <Link
+              key={t.key}
+              href={`/app/inbox?tab=${t.key}`}
+              aria-current={t.key === tab ? "page" : undefined}
+              className={`rounded-md border px-2.5 py-1 ${t.key === tab ? "border-foreground bg-foreground text-background" : "bg-card"}`}
+            >
+              {t.label}
+            </Link>
+          ))}
+        </nav>
+
+        <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+          <div className="divide-y rounded-[12px] border bg-card">
+            {leads.length === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">No conversations here yet.</p>
+            ) : (
+              leads.map((l) => {
+                const selected = l.id === activeLeadId;
+                return (
+                  <Link
+                    key={l.id}
+                    href={`/app/inbox?tab=${tab}&open=${l.id}`}
+                    className={`block px-4 py-3 text-sm ${selected ? "bg-muted/60" : "hover:bg-muted/30"}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium">
+                        {[l.firstName, l.lastName].filter(Boolean).join(" ") || l.companyName || l.email}
+                      </span>
+                      {l.leadTag && <Badge variant={l.leadTag === "hot" ? "default" : "outline"}>{l.leadTag}</Badge>}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{l.email}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {formatWhen((l.repliedAt ?? l.lastSentAt)?.toISOString() ?? null)}
+                    </p>
+                  </Link>
+                );
+              })
+            )}
+          </div>
+
+          <div className="rounded-[12px] border bg-card p-5">
+            {!thread ? (
+              <p className="text-sm text-muted-foreground">Select a conversation to view messages.</p>
+            ) : (
+              <div className="flex flex-col gap-4">
+                <div className="border-b pb-3">
+                  <h2 className="font-semibold">
+                    {[thread.lead.firstName, thread.lead.lastName].filter(Boolean).join(" ") ||
+                      thread.lead.companyName ||
+                      thread.lead.email}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {thread.lead.email}
+                    {thread.lead.companyName ? ` · ${thread.lead.companyName}` : ""}
+                  </p>
+                </div>
+                {thread.messages.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No messages logged yet.</p>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {thread.messages.map((m) => (
+                      <div
+                        key={m.id}
+                        className={`rounded-lg border p-3 text-sm ${m.direction === "inbound" ? "bg-muted/40" : "bg-background"}`}
+                      >
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <span className="font-medium text-foreground">
+                            {m.direction === "inbound" ? `Reply from ${m.fromEmail}` : `Sent from ${m.fromEmail}`}
+                          </span>
+                          <span>{formatWhen(m.sentAt.toISOString())}</span>
+                        </div>
+                        <p className="mb-1 text-xs font-medium">{m.subject}</p>
+                        <p className="whitespace-pre-wrap text-sm">{m.bodyText}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+
   const context = await loadSetupContext(accountId, sp.campaign);
   if (context.state === "locked") return <LockedSection slug="inbox" />;
   if (context.state === "project") {
@@ -43,7 +150,6 @@ export default async function InboxPage({
     );
   }
 
-  const tab = TABS.find((t) => t.key === sp.tab)?.key ?? "need_reply";
   const offset = /^\d{1,7}$/.test(sp.offset ?? "") ? Number(sp.offset) : 0;
   // Without a campaign in the address the inbox shows all of them.
   const campaignId = context.state === "ready" && sp.campaign ? (context.selected ?? undefined) : undefined;

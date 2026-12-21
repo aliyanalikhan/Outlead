@@ -27,6 +27,12 @@ import { HOLD_DAYS, MIN_BUDGET_USD } from "@/server/billing/rebalance";
 import { getCampaignReview, listCampaignLeads } from "@/server/gateway";
 import { GatewayError, NotFound } from "@/server/gateway/errors";
 import { dailyPriceMicros, projectFor } from "@/server/outreach/service";
+import { InternalLeadForms } from "@/components/mailboxes/mailbox-controls";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { setInternalCampaignStatusAction } from "@/server/internal/actions";
+import { isInternalProvider } from "@/server/internal/config";
+import { getInternalCampaignDetail, listInternalCampaignLeads } from "@/server/internal/service";
 import { requireUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Campaign" };
@@ -60,6 +66,102 @@ export default async function CampaignDetailPage({
   const tab = TABS.find(([key]) => key === requested)?.[0] ?? "setup";
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+
+  if (isInternalProvider()) {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    if (!isUuid) notFound();
+    const detail = await getInternalCampaignDetail(accountId, id);
+    if (!detail) notFound();
+    const leads = await listInternalCampaignLeads(accountId, id, 200);
+    const { campaign, counts } = detail;
+
+    return (
+      <div className="mx-auto flex max-w-[1200px] flex-col gap-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-[28px] font-medium tracking-[-0.03em] break-words">{campaign.name}</h1>
+              <Badge variant={campaign.status === "active" ? "default" : "outline"}>{campaign.status}</Badge>
+            </div>
+            <p className="mt-1">
+              <Link href="/app/campaigns" className={`text-sm ${LINK}`}>
+                ← Back to campaigns
+              </Link>
+            </p>
+          </div>
+          <form action={setInternalCampaignStatusAction}>
+            <input type="hidden" name="campaignId" value={campaign.id} />
+            <input type="hidden" name="status" value={campaign.status === "active" ? "paused" : "active"} />
+            <Button type="submit" variant={campaign.status === "active" ? "outline" : "default"}>
+              {campaign.status === "active" ? "Pause campaign" : "Start sending emails"}
+            </Button>
+          </form>
+        </div>
+
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          {[
+            ["Total leads", counts.total],
+            ["Ready to send", counts.pending],
+            ["Contacted", counts.contacted],
+            ["Replied", counts.replied],
+            ["Hot leads", counts.hot],
+          ].map(([label, value]) => (
+            <div key={String(label)} className={CARD}>
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="mt-1 text-2xl font-medium">{Number(value).toLocaleString("en-US")}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <section className={CARD}>
+          <h2 className="mb-1 text-base font-semibold">Add or discover verified leads</h2>
+          <p className="text-xs text-muted-foreground">
+            Upload a CSV (up to 10,000 rows), run automated discovery, or sync an external dataset. Every address is
+            verified before saving.
+          </p>
+          <InternalLeadForms campaignId={campaign.id} />
+        </section>
+
+        <section className="overflow-x-auto rounded-[10px] border bg-card">
+          <div className="border-b px-[18px] py-3">
+            <h2 className="font-semibold">Leads ({counts.total})</h2>
+          </div>
+          {leads.length === 0 ? (
+            <p className="px-[18px] py-6 text-sm text-muted-foreground">
+              No leads added yet. Use the tools above to discover or upload verified leads.
+            </p>
+          ) : (
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead>
+                <tr className="border-b bg-background text-xs text-muted-foreground">
+                  <th className="px-[18px] py-2 font-normal">Email</th>
+                  <th className="px-[18px] py-2 font-normal">Name</th>
+                  <th className="px-[18px] py-2 font-normal">Company</th>
+                  <th className="px-[18px] py-2 font-normal">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {leads.map((l) => (
+                  <tr key={l.id}>
+                    <td className="px-[18px] py-2.5 font-mono text-xs">{l.email}</td>
+                    <td className="px-[18px] py-2.5 text-muted-foreground">
+                      {[l.firstName, l.lastName].filter(Boolean).join(" ") || "—"}
+                    </td>
+                    <td className="px-[18px] py-2.5 text-muted-foreground">{l.companyName ?? l.companyDomain ?? "—"}</td>
+                    <td className="px-[18px] py-2.5">
+                      <Badge variant={l.leadTag === "hot" ? "default" : "outline"}>
+                        {l.leadTag === "hot" ? "hot" : l.status}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   let review;
   try {

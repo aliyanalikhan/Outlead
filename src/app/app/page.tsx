@@ -20,6 +20,12 @@ import { HOLD_DAYS, MIN_BUDGET_USD } from "@/server/billing/rebalance";
 import { listCampaigns } from "@/server/gateway";
 import { dailyPriceMicros, projectFor } from "@/server/outreach/service";
 import { syncOnVisit } from "@/server/outreach/visit";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { setInternalCampaignStatusAction } from "@/server/internal/actions";
+import { isInternalProvider } from "@/server/internal/config";
+import { effectiveDailyCap, listMailboxes } from "@/server/internal/mailboxes";
+import { listInternalCampaigns } from "@/server/internal/service";
 import { requireUser } from "@/server/session";
 import { findProfile } from "@/server/setup/profile";
 
@@ -44,6 +50,109 @@ export default async function OverviewPage({
   const range = RANGES.find(([key]) => key === sp.range)?.[0] ?? "7d";
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+
+  if (isInternalProvider()) {
+    const [campaigns, mailboxList] = await Promise.all([
+      listInternalCampaigns(accountId),
+      listMailboxes(accountId),
+    ]);
+    const activeAccounts = mailboxList.filter((m) => m.status === "active");
+    const dailyCap = activeAccounts.reduce((s, m) => s + effectiveDailyCap(m.dailyCap, m.warmupStartedAt), 0);
+    const totalLeads = campaigns.reduce((s, c) => s + c.counts.total, 0);
+    const pending = campaigns.reduce((s, c) => s + c.counts.pending, 0);
+    const contacted = campaigns.reduce((s, c) => s + c.counts.contacted, 0);
+    const replied = campaigns.reduce((s, c) => s + c.counts.replied, 0);
+    const hot = campaigns.reduce((s, c) => s + c.counts.hot, 0);
+    const sentTotal = contacted + replied;
+    const replyRate = sentTotal > 0 ? (replied / sentTotal) * 100 : 0;
+
+    return (
+      <div className="mx-auto flex max-w-[1240px] flex-col gap-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-[30px] font-medium tracking-[-0.04em] break-words md:text-[34px]">
+              Welcome back, {user.name.split(/\s+/)[0]}
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {activeAccounts.length} active sending account{activeAccounts.length === 1 ? "" : "s"} ·{" "}
+              <strong>{dailyCap} emails/day</strong> capacity today
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/app/mailboxes">Sending accounts</Link>
+            </Button>
+            <Button asChild size="sm">
+              <Link href="/app/campaigns/new">New campaign</Link>
+            </Button>
+          </div>
+        </div>
+
+        <KpiStrip
+          items={[
+            ["Total leads", totalLeads.toLocaleString("en-US")],
+            ["Ready to send", pending.toLocaleString("en-US")],
+            ["Emails sent", sentTotal.toLocaleString("en-US")],
+            ["Replies", `${replied.toLocaleString("en-US")} (${replyRate.toFixed(1)}%)`],
+            ["Hot leads", hot.toLocaleString("en-US")],
+          ]}
+        />
+
+        <section className="rounded-[12px] border bg-card">
+          <div className="flex items-center justify-between border-b px-6 py-4">
+            <h2 className="font-semibold">Campaigns ({campaigns.length})</h2>
+            <Link href="/app/inbox" className={`text-sm ${LINK}`}>
+              Open inbox →
+            </Link>
+          </div>
+          {campaigns.length === 0 ? (
+            <p className="p-6 text-sm text-muted-foreground">
+              No campaigns yet.{" "}
+              <Link href="/app/campaigns/new" className={LINK}>
+                Create your first campaign →
+              </Link>
+            </p>
+          ) : (
+            <div className="divide-y">
+              {campaigns.map((c) => (
+                <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link href={`/app/campaigns/${c.id}`} className={`font-medium ${LINK}`}>
+                        {c.name}
+                      </Link>
+                      <Badge variant={c.status === "active" ? "default" : "outline"}>{c.status}</Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {c.counts.total} leads · {c.counts.pending} ready · {c.counts.contacted} contacted ·{" "}
+                      {c.counts.replied} replied ({c.counts.hot} hot) · {c.counts.bounced} bounced
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={`/app/campaigns/${c.id}`}>Open</Link>
+                    </Button>
+                    <form action={setInternalCampaignStatusAction}>
+                      <input type="hidden" name="campaignId" value={c.id} />
+                      <input
+                        type="hidden"
+                        name="status"
+                        value={c.status === "active" ? "paused" : "active"}
+                      />
+                      <Button type="submit" size="sm" variant={c.status === "active" ? "outline" : "default"}>
+                        {c.status === "active" ? "Pause" : "Start sending"}
+                      </Button>
+                    </form>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
   await syncOnVisit(accountId);
   const project = await projectFor(accountId);
   const [wallet] = await db.select().from(wallets).where(eq(wallets.accountId, accountId));
