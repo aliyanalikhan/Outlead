@@ -164,7 +164,7 @@ export async function personalizeEmail(input: {
 /** Strict rule-based fallback so unsubscribe/OOO/bounce are caught even with no LLM key. */
 export function heuristicClassifyReply(subject: string, bodyText: string): ReplyClassification {
   const text = `${subject}\n${bodyText}`.toLowerCase();
-  if (/(unsubscribe|remove me|stop emailing|take me off|do not contact|opt out)/.test(text)) {
+  if (/\b(unsubscribed?|remove me|stop emailing|take me off|do not contact|opt out)\b/.test(text)) {
     return { tag: "unsubscribe", reason: "Explicit opt-out phrase" };
   }
   if (/(out of office|automatic reply|auto-reply|on vacation|away from (my )?(desk|email))/.test(text)) {

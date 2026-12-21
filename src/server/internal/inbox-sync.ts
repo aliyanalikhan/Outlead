@@ -33,18 +33,40 @@ export function extractBouncedEmail(text: string, ownEmail: string): string | nu
   return null;
 }
 
-/** Best-effort plain-text body extraction from a raw RFC822 message buffer. */
-export function extractPlainText(raw: string): string {
+/** Removes quoted history from HTML. One pass with a depth count: the input is attacker controlled. */
+function dropBlockquotes(html: string): string {
+  let depth = 0;
+  return html
+    .split(/(<\/?blockquote(?=[\s/>])[^<>]*>)/i)
+    .map((part, i) => {
+      // split() puts the captured tags at the odd positions.
+      if (i % 2) {
+        depth = part[1] === "/" ? Math.max(0, depth - 1) : depth + 1;
+        return "\n";
+      }
+      return depth ? "" : part;
+    })
+    .join("");
+}
+
+// The name must end here, so "<pat.smith@example.test>" is not taken for a paragraph.
+const BLOCK_TAG = /<\/?(?:br|p|div|li|tr|hr|h[1-6]|ul|ol|table|blockquote)(?=[\s/>])[^<>]*>/gi;
+
+/** Best-effort plain-text body extraction from a raw RFC822 message buffer. `ownWordsOnly` drops quoted HTML. */
+export function extractPlainText(raw: string, ownWordsOnly = false): string {
   const sepIdx = raw.indexOf("\r\n\r\n");
   const body = sepIdx >= 0 ? raw.slice(sepIdx + 4) : raw;
   const plainMatch = /Content-Type:\s*text\/plain[\s\S]*?\r\n\r\n([\s\S]*?)(?:\r\n--|$)/i.exec(body);
   const candidate = plainMatch ? plainMatch[1] : body;
-  return candidate
-    .replace(/=\r\n/g, "")
+  // Soft line breaks first: a tag can be split across them.
+  const joined = candidate.replace(/=\r\n/g, "");
+  return (ownWordsOnly ? dropBlockquotes(joined) : joined)
+    .replace(BLOCK_TAG, "\n")
     // A tag, not a typed "< 5k", which would swallow the next ">" quote marker.
     .replace(/<(?![\s=])[^<>]+>/g, " ")
     .replace(/[ \t]+/g, " ")
     .replace(/\s+\n/g, "\n")
+    .replace(/\n /g, "\n")
     // Postgres refuses NUL in text, so one such message would fail on every run.
     .replaceAll("\0", "")
     .trim()
@@ -173,7 +195,24 @@ async function handleMessage(
   }
   if (!lead) return null;
 
-  const classification = await classifyReply(subject, stripQuoted(bodyText));
+  // Only their own words may block them: not the history they quote, nor our subject coming back.
+  const sent = await db
+    .select({ subject: outreachMessages.subject })
+    .from(outreachMessages)
+    .where(
+      and(
+        eq(outreachMessages.accountId, mailbox.accountId),
+        eq(outreachMessages.direction, "outbound"),
+        eq(outreachMessages.toEmail, lead.email),
+      ),
+    )
+    .orderBy(sql`length(${outreachMessages.subject}) desc`);
+  // "unsubscribe" alone is what the List-Unsubscribe link sends, so nothing is removed from it.
+  const ownSubject =
+    subject.trim().toLowerCase() === "unsubscribe"
+      ? subject
+      : sent.reduce((rest, message) => rest.replaceAll(message.subject, ""), subject);
+  const classification = await classifyReply(ownSubject, stripQuoted(extractPlainText(rawSource, true)));
   const isUnsub = classification.tag === "unsubscribe";
   const parsedDate = env?.date ? new Date(env.date) : now;
   const msgDate = Number.isNaN(parsedDate.getTime()) ? now : parsedDate;
