@@ -16,6 +16,8 @@ import { sendViaMailbox } from "./mailer";
 import { suppressionHits } from "./suppression";
 
 const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+// Longer than the cron route's 60 s limit.
+const CLAIM_LEASE_MS = 15 * 60 * 1000;
 
 export function isSendDay(sendDays: string[], now = new Date()): boolean {
   const today = DAY_NAMES[now.getUTCDay()];
@@ -57,9 +59,11 @@ export async function runInternalSendTick(
     const mailbox = await pickReadyMailbox(campaign.accountId, now);
     if (!mailbox) continue;
 
-    // Claim one due lead atomically so parallel cron ticks never double-send.
+    // Claim one due lead. The row lock ends with the transaction, so a lease on nextSendAt keeps other ticks off.
+    // shortcut: a failed send waits out the lease, and a run cut off after the mail server accepted but before the
+    // message was stored sends again; closing that needs a stored send attempt.
     const [lead] = await db.transaction(async (tx) => {
-      return tx
+      const [due] = await tx
         .select()
         .from(campaignLeads)
         .where(
@@ -75,6 +79,12 @@ export async function runInternalSendTick(
         .orderBy(asc(campaignLeads.nextSendAt), asc(campaignLeads.createdAt))
         .limit(1)
         .for("update", { skipLocked: true });
+      if (!due) return [];
+      return tx
+        .update(campaignLeads)
+        .set({ nextSendAt: new Date(now.getTime() + CLAIM_LEASE_MS) })
+        .where(eq(campaignLeads.id, due.id))
+        .returning();
     });
 
     if (!lead) continue;
