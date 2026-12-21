@@ -1,7 +1,8 @@
 ---
 phase: 7
 slug: reply-and-do-not-contact
-status: draft
+status: approved
+reviewed_at: 2026-12-21
 shadcn_initialized: true
 preset: "radix-nova, neutral base, css variables, lucide (components.json)"
 created: 2026-12-21
@@ -151,7 +152,7 @@ One bordered card (radius 10px, min-height 560px), grid `300px | 1fr`, the threa
 
 | Tab | Holds | Order |
 |-----|-------|-------|
-| `Needs reply` (default) | Lead wrote back and is not yet answered (includes blocked ones) | Newest reply first |
+| `Needs reply` (default) | Lead wrote back and is not yet answered. Manually blocked leads leave this tab (they stay in `Sent` and return if unblocked); leads whose sending account was removed or is in error stay | Newest reply first |
 | `Replied` | Lead wrote back and the user answered (D-03) | Newest activity first |
 | `Sent` | Every emailed lead, any status, including silent, bounced, unsubscribed | Newest send first |
 
@@ -238,6 +239,8 @@ Centred column, max-width 860px. `PageTitle` `Do not contact`, subtitle `We neve
 - Detection per line: `@` inside → email. Otherwise domain; strip `http(s)://`, `www.`, a leading `@` and any path; it needs a dot. Trim, lowercase.
 - Result is a neutral status, with only the parts that apply: `Added {n}. {m} already on the list.`
 - Invalid lines stay in the textarea and an error reads `{k} line(s) aren't an email or domain. Fix them and try again.` Valid lines are still added. When all lines are valid the textarea clears.
+- More than 1,000 lines: nothing is saved; error `You can add up to 1,000 lines at a time. Remove some and try again.`
+- Empty submit: error `Add at least one email or domain.`
 
 ### Card 2: list
 
@@ -246,7 +249,7 @@ Header `Blocked` with the count (mono). One row per entry, newest first, separat
 | Column | Content |
 |--------|---------|
 | Value | email or domain, mono, `break-all` |
-| Reason | pill (1px border, 12px): `Added by you`, `Unsubscribed`, `Bounced` |
+| Reason | pill (1px border, 12.5px): `Added by you`, `Unsubscribed`, `Bounced` |
 | Date | date added, mono, muted |
 | Action | `Added by you`: ghost small button `Remove` (`aria-label="Remove {value}"`). Others: muted text `Permanent` |
 
@@ -316,11 +319,11 @@ No third-party registries (`components.json` `registries` is empty).
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
+- [x] Dimension 1 Copywriting: PASS (checker flags noted)
+- [x] Dimension 2 Visuals: PASS
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: PASS (checker flags noted)
+- [x] Dimension 5 Spacing: PASS
+- [x] Dimension 6 Registry Safety: PASS
 
-**Approval:** pending
+**Approval:** approved 2026-12-21. Owner confirmed the design deviations and the `Needs reply` rule.
