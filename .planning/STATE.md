@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: Internal Outreach Usability
 current_phase: 07
 current_phase_name: reply-and-do-not-contact
-status: executing
-stopped_at: Completed 07-03-PLAN.md
-last_updated: "2026-12-21T05:50:30.630Z"
+status: verifying
+stopped_at: Completed 07-02-PLAN.md
+last_updated: "2026-12-21T06:11:52.054Z"
 last_activity: 2026-12-21
 last_activity_desc: Milestone v1.1 started
 progress:
   total_phases: 2
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 3
-  completed_plans: 2
-  percent: 0
+  completed_plans: 3
+  percent: 50
 ---
 
 # Project State
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-30)
 
 Phase: 07 (reply-and-do-not-contact) — EXECUTING
 Plan: 3 of 3
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-21 — Phase 07 execution started
 
 ## Performance Metrics
@@ -61,6 +61,7 @@ Last activity: 2026-12-21 — Phase 07 execution started
 | Phase 06 P01 | ~1h | 3 tasks | 13 files |
 | Phase 07 P01 | 62min | 3 tasks | 18 files |
 | Phase 07 P03 | 11min | 3 tasks | 6 files |
+| Phase 07 P02 | 22min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -79,6 +80,8 @@ Recent decisions affecting current work:
 - [Phase 07]: campaign_leads.answered_at records an answered reply; outreach_messages.mailbox_email keeps the sending account identifiable after removal
 - [Phase 07]: A manual block sets a lead to completed, so removing it cannot restart the sequence
 - [Phase 07]: Only manual do-not-contact entries can be deleted; bounce and unsubscribe entries are permanent
+- [Phase 07]: Any do-not-contact entry matching the address or domain keeps a lead out of Needs reply
+- [Phase 07]: The conversation card fills the screen height on large screens, as the design draws it
 
 ### Pending Todos
 
@@ -110,8 +113,8 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-12-21T05:50:30.616Z
-Stopped at: Completed 07-03-PLAN.md
+Last session: 2026-12-21T06:11:52.043Z
+Stopped at: Completed 07-02-PLAN.md
 Resume file: None
 
 ### Quick Tasks Completed
