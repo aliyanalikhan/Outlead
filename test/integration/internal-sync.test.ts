@@ -12,8 +12,15 @@ import { addInternalSuppression, suppressionHits } from "@/server/internal/suppr
 import { truncateAll } from "../setup/db";
 import { seedAccount, seedCampaign, seedLead, seedMailbox, seedMessage } from "../setup/internal";
 
-type Incoming = { uid: number; envelope: Record<string, unknown>; source: Buffer };
-const imap = vi.hoisted(() => ({ inbox: [] as Incoming[], fail: false, options: {} as object }));
+type Incoming = { uid: number; envelope: Record<string, unknown>; source: Buffer; internalDate: Date };
+const imap = vi.hoisted(() => ({
+  inbox: [] as Incoming[],
+  fail: false,
+  /** fetch throws after yielding this many messages. */
+  failAfter: undefined as number | undefined,
+  searched: {} as { uid?: string; since?: Date },
+  options: {} as object,
+}));
 
 vi.mock("imapflow", () => ({
   ImapFlow: class {
@@ -27,8 +34,15 @@ vi.mock("imapflow", () => ({
     async getMailboxLock() {
       return { release() {} };
     }
+    async search(query: { uid?: string; since?: Date }) {
+      imap.searched = query;
+      return imap.inbox.map((msg) => msg.uid);
+    }
     async *fetch() {
-      yield* imap.inbox;
+      for (const [i, msg] of imap.inbox.entries()) {
+        if (i === imap.failAfter) throw new Error("IMAP dropped");
+        yield msg;
+      }
     }
     async logout() {}
   },
@@ -55,14 +69,19 @@ beforeEach(async () => {
   process.env.MAILBOX_ENC_KEY = "ab".repeat(32);
   imap.inbox = [];
   imap.fail = false;
+  imap.failAfter = undefined;
   send.mockReset();
   send.mockImplementation(async () => ({ messageId: `<${crypto.randomUUID()}@sent.test>` }));
   accountId = await seedAccount();
   campaign = await seedCampaign(accountId, [0, 3, 3]);
 });
 
+const DAY_MS = 86_400_000;
+const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
+
+// Connected yesterday: the database clock may differ from the runner's.
 const mailboxFor = (values: Parameters<typeof seedMailbox>[1] = {}) =>
-  seedMailbox(accountId, { appPasswordEnc: encryptSecret("app-password"), ...values });
+  seedMailbox(accountId, { appPasswordEnc: encryptSecret("app-password"), createdAt: daysAgo(1), ...values });
 
 /** A lead with step 1 sent and step 2 due. */
 async function dueFollowUp(mailbox: Awaited<ReturnType<typeof mailboxFor>>) {
@@ -87,6 +106,7 @@ function incoming(uid: number, from: string, body: string, inReplyTo?: string): 
       date: new Date(),
     },
     source: Buffer.from(`Subject: Re\r\n\r\n${body}`),
+    internalDate: new Date(),
   };
 }
 
@@ -287,5 +307,54 @@ describe("inbox sync", () => {
     expect(row).toMatchObject({ status: "paused", lastError: null });
     expect(row.lastSyncedAt).not.toBeNull();
     expect(imap.options).toMatchObject({ connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000 });
+  });
+
+  it("keeps its place when a run is cut off, so the next run goes further", async () => {
+    const mailbox = await mailboxFor({ status: "paused" });
+    const first = await seedLead(campaign, { status: "contacted", currentStep: 1, lastSentAt: new Date() });
+    const second = await seedLead(campaign, { status: "contacted", currentStep: 1, lastSentAt: new Date() });
+    imap.inbox = [incoming(7, first.email, "Who is\0 this?"), incoming(9, second.email, "And you?")];
+    imap.failAfter = 1;
+
+    expect(await syncAllInternalInboxes()).toMatchObject({ failed: 1 });
+
+    expect((await reload(first.id)).status).toBe("replied");
+    expect((await reload(second.id)).status).toBe("contacted");
+    expect((await box(mailbox.id)).lastImapUid).toBe(7);
+
+    imap.failAfter = undefined;
+    expect(await syncAllInternalInboxes()).toMatchObject({ synced: 1, failed: 0 });
+    expect((await reload(second.id)).status).toBe("replied");
+    expect((await box(mailbox.id)).lastImapUid).toBe(9);
+  });
+
+  it("changes nothing for mail received before the account was first used", async () => {
+    const mailbox = await mailboxFor({ createdAt: new Date() });
+    const writer = await seedLead(campaign);
+    const named = await seedLead(campaign);
+    const notice = incoming(2, "mailer-daemon@googlemail.com", `Could not deliver to ${named.email}`);
+    imap.inbox = [
+      { ...incoming(1, writer.email, ""), envelope: { from: [{ address: writer.email }], subject: "unsubscribe" } },
+      notice,
+    ].map((msg) => ({ ...msg, internalDate: daysAgo(30) }));
+
+    expect(await syncAllInternalInboxes()).toMatchObject({ synced: 0, bounces: 0, failed: 0 });
+
+    for (const lead of [writer, named]) expect((await reload(lead.id)).status).toBe("pending");
+    expect(await db.select().from(suppressionEntries)).toEqual([]);
+    expect((await box(mailbox.id)).lastImapUid).toBe(2);
+    expect(imap.searched.since?.getTime()).toBe(mailbox.createdAt.getTime() - DAY_MS);
+  });
+
+  it("still reads replies that arrived while a removed account was disconnected", async () => {
+    const email = "again@gmail.test";
+    const lead = await seedLead(campaign, { status: "contacted", currentStep: 1, lastSentAt: daysAgo(3) });
+    await seedMessage(lead, { mailboxEmail: email, sentAt: daysAgo(3) });
+    await mailboxFor({ email, createdAt: new Date() });
+    imap.inbox = [{ ...incoming(1, lead.email, "Still there?"), internalDate: daysAgo(1) }];
+
+    await syncAllInternalInboxes();
+
+    expect((await reload(lead.id)).status).toBe("replied");
   });
 });

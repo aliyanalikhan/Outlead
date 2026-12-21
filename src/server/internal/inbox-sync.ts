@@ -1,6 +1,6 @@
 import "server-only";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { ImapFlow } from "imapflow";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { ImapFlow, type FetchMessageObject } from "imapflow";
 import { db } from "@/db";
 import { campaignLeads, mailboxes, outreachMessages } from "@/db/schema";
 import { classifyReply } from "./ai";
@@ -10,6 +10,7 @@ import { addInternalSuppression } from "./suppression";
 
 const BOUNCE_SENDERS = /(mailer-daemon|postmaster|mail delivery subsystem|delivery status)/i;
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Detects whether an incoming message is a delivery failure (bounce/NDR). */
 export function isBounceMessage(fromEmail: string, subject: string): boolean {
@@ -44,6 +45,8 @@ export function extractPlainText(raw: string): string {
     .replace(/<(?![\s=])[^<>]+>/g, " ")
     .replace(/[ \t]+/g, " ")
     .replace(/\s+\n/g, "\n")
+    // Postgres refuses NUL in text, so one such message would fail on every run.
+    .replaceAll("\0", "")
     .trim()
     .slice(0, 8000);
 }
@@ -92,137 +95,176 @@ export async function verifyMailboxImap(mailbox: MailboxRow): Promise<{ ok: true
   }
 }
 
+/**
+ * When this account started being used: it was connected, or first sent from if it was removed
+ * and connected again (which gives it a new createdAt).
+ */
+async function usedSince(mailbox: MailboxRow): Promise<Date> {
+  const [first] = await db
+    .select({ sentAt: outreachMessages.sentAt })
+    .from(outreachMessages)
+    .where(
+      and(
+        eq(outreachMessages.accountId, mailbox.accountId),
+        eq(outreachMessages.direction, "outbound"),
+        eq(sql`coalesce(${outreachMessages.mailboxEmail}, ${outreachMessages.fromEmail})`, mailbox.email),
+      ),
+    )
+    .orderBy(asc(outreachMessages.sentAt))
+    .limit(1);
+  return first && first.sentAt < mailbox.createdAt ? first.sentAt : mailbox.createdAt;
+}
+
+/** Applies one incoming message to its lead. Throws when it could not be recorded. */
+async function handleMessage(
+  mailbox: MailboxRow,
+  msg: FetchMessageObject,
+  cutoff: Date,
+  now: Date,
+): Promise<"reply" | "bounce" | null> {
+  if (msg.internalDate && new Date(msg.internalDate) < cutoff) return null;
+
+  const env = msg.envelope;
+  const fromEmail = env?.from?.[0]?.address?.toLowerCase() ?? "";
+  const subject = (env?.subject ?? "").replaceAll("\0", "");
+  const messageId = env?.messageId || `<imap-${mailbox.id}-${msg.uid}>`;
+  const inReplyTo = env?.inReplyTo ?? null;
+  const rawSource = msg.source ? msg.source.toString("utf8") : "";
+  const bodyText = extractPlainText(rawSource);
+
+  if (isBounceMessage(fromEmail, subject)) {
+    const failedAddr = extractBouncedEmail(bodyText, mailbox.email);
+    if (!failedAddr) return null;
+    await db
+      .update(campaignLeads)
+      .set({ status: "bounced", leadTag: "bounce", nextSendAt: null })
+      .where(and(eq(campaignLeads.accountId, mailbox.accountId), eq(campaignLeads.email, failedAddr)));
+    await addInternalSuppression(mailbox.accountId, "email", failedAddr, "bounce");
+    return "bounce";
+  }
+
+  if (!fromEmail || fromEmail === mailbox.email.toLowerCase()) return null;
+
+  // Match lead by In-Reply-To message id first, then by sender email.
+  let lead = null;
+  if (inReplyTo) {
+    const [refMsg] = await db
+      .select({ leadId: outreachMessages.leadId })
+      .from(outreachMessages)
+      .where(and(eq(outreachMessages.accountId, mailbox.accountId), eq(outreachMessages.messageId, inReplyTo)))
+      .limit(1);
+    if (refMsg) {
+      const [found] = await db
+        .select()
+        .from(campaignLeads)
+        .where(eq(campaignLeads.id, refMsg.leadId))
+        .limit(1);
+      lead = found ?? null;
+    }
+  }
+  if (!lead) {
+    const [found] = await db
+      .select()
+      .from(campaignLeads)
+      .where(and(eq(campaignLeads.accountId, mailbox.accountId), eq(campaignLeads.email, fromEmail)))
+      .orderBy(sql`${campaignLeads.lastSentAt} desc nulls last`)
+      .limit(1);
+    lead = found ?? null;
+  }
+  if (!lead) return null;
+
+  const classification = await classifyReply(subject, stripQuoted(bodyText));
+  const isUnsub = classification.tag === "unsubscribe";
+  const parsedDate = env?.date ? new Date(env.date) : now;
+  const msgDate = Number.isNaN(parsedDate.getTime()) ? now : parsedDate;
+
+  // One transaction: the message is never stored without the lead reflecting it.
+  await db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(outreachMessages)
+      .values({
+        accountId: mailbox.accountId,
+        campaignId: lead.campaignId,
+        leadId: lead.id,
+        mailboxId: mailbox.id,
+        direction: "inbound",
+        messageId,
+        inReplyTo,
+        fromEmail,
+        toEmail: mailbox.email,
+        subject,
+        bodyText,
+        classification: classification.tag,
+        classificationReason: classification.reason,
+        sentAt: msgDate,
+      })
+      .onConflictDoNothing({ target: outreachMessages.messageId })
+      .returning({ id: outreachMessages.id });
+
+    await tx
+      .update(campaignLeads)
+      .set({
+        status: isUnsub ? "unsubscribed" : "replied",
+        leadTag: classification.tag,
+        classificationReason: classification.reason,
+        repliedAt: msgDate,
+        nextSendAt: null,
+        // Only a message not seen before needs a new answer: a failed run re-reads the same UIDs.
+        ...(inserted ? { answeredAt: null } : {}),
+      })
+      .where(eq(campaignLeads.id, lead.id));
+  });
+
+  if (isUnsub) {
+    // They may write from another address than the one we email: block both.
+    for (const address of new Set([fromEmail, lead.email.toLowerCase()])) {
+      await addInternalSuppression(mailbox.accountId, "email", address, "unsubscribe");
+    }
+  }
+  return "reply";
+}
+
 /** Polls one mailbox for new replies/bounces since `lastImapUid`. */
 export async function syncMailboxInbox(mailbox: MailboxRow, now = new Date()): Promise<{ synced: number; bounces: number }> {
   const client = imapClient(mailbox);
 
   let synced = 0;
   let bounces = 0;
-  let maxUid = mailbox.lastImapUid;
 
   try {
+    const cutoff = await usedSince(mailbox);
     await client.connect();
     const lock = await client.getMailboxLock("INBOX");
     try {
-      const range = `${mailbox.lastImapUid + 1}:*`;
-      for await (const msg of client.fetch(
-        range,
-        { uid: true, envelope: true, source: true },
+      // One day early: the server compares dates only, in its own time zone.
+      const found = await client.search(
+        { uid: `${mailbox.lastImapUid + 1}:*`, since: new Date(cutoff.getTime() - DAY_MS) },
         { uid: true },
-      )) {
-        if (msg.uid <= mailbox.lastImapUid) continue;
-        if (msg.uid > maxUid) maxUid = msg.uid;
-
-        const env = msg.envelope;
-        const fromEmail = env?.from?.[0]?.address?.toLowerCase() ?? "";
-        const subject = env?.subject ?? "";
-        const messageId = env?.messageId || `<imap-${mailbox.id}-${msg.uid}>`;
-        const inReplyTo = env?.inReplyTo ?? null;
-        const rawSource = msg.source ? msg.source.toString("utf8") : "";
-        const bodyText = extractPlainText(rawSource);
-
-        if (isBounceMessage(fromEmail, subject)) {
-          const failedAddr = extractBouncedEmail(bodyText, mailbox.email);
-          if (failedAddr) {
-            await db
-              .update(campaignLeads)
-              .set({ status: "bounced", leadTag: "bounce", nextSendAt: null })
-              .where(and(eq(campaignLeads.accountId, mailbox.accountId), eq(campaignLeads.email, failedAddr)));
-            await addInternalSuppression(mailbox.accountId, "email", failedAddr, "bounce");
-            bounces++;
-          }
-          continue;
+      );
+      // A failed search must not pass for an empty inbox.
+      if (!found) throw new Error("Mailbox search failed");
+      // "n:*" also matches the newest message when its UID is below n.
+      const firstUid = found.find((uid) => uid > mailbox.lastImapUid);
+      if (firstUid !== undefined) {
+        for await (const msg of client.fetch(
+          `${firstUid}:*`,
+          { uid: true, envelope: true, source: true, internalDate: true },
+          { uid: true },
+        )) {
+          if (msg.uid <= mailbox.lastImapUid) continue;
+          const result = await handleMessage(mailbox, msg, cutoff, now);
+          // Saved per message: a run that is cut off goes further next time. A throw keeps the failed one.
+          await db.update(mailboxes).set({ lastImapUid: msg.uid }).where(eq(mailboxes.id, mailbox.id));
+          if (result === "reply") synced++;
+          if (result === "bounce") bounces++;
         }
-
-        if (!fromEmail || fromEmail === mailbox.email.toLowerCase()) continue;
-
-        // Match lead by In-Reply-To message id first, then by sender email.
-        let lead = null;
-        if (inReplyTo) {
-          const [refMsg] = await db
-            .select({ leadId: outreachMessages.leadId })
-            .from(outreachMessages)
-            .where(and(eq(outreachMessages.accountId, mailbox.accountId), eq(outreachMessages.messageId, inReplyTo)))
-            .limit(1);
-          if (refMsg) {
-            const [found] = await db
-              .select()
-              .from(campaignLeads)
-              .where(eq(campaignLeads.id, refMsg.leadId))
-              .limit(1);
-            lead = found ?? null;
-          }
-        }
-        if (!lead) {
-          const [found] = await db
-            .select()
-            .from(campaignLeads)
-            .where(and(eq(campaignLeads.accountId, mailbox.accountId), eq(campaignLeads.email, fromEmail)))
-            .orderBy(sql`${campaignLeads.lastSentAt} desc nulls last`)
-            .limit(1);
-          lead = found ?? null;
-        }
-        if (!lead) continue;
-
-        const classification = await classifyReply(subject, stripQuoted(bodyText));
-        const isUnsub = classification.tag === "unsubscribe";
-        const parsedDate = env?.date ? new Date(env.date) : now;
-        const msgDate = Number.isNaN(parsedDate.getTime()) ? now : parsedDate;
-
-        // One transaction: the message is never stored without the lead reflecting it.
-        await db.transaction(async (tx) => {
-          const [inserted] = await tx
-            .insert(outreachMessages)
-            .values({
-              accountId: mailbox.accountId,
-              campaignId: lead.campaignId,
-              leadId: lead.id,
-              mailboxId: mailbox.id,
-              direction: "inbound",
-              messageId,
-              inReplyTo,
-              fromEmail,
-              toEmail: mailbox.email,
-              subject,
-              bodyText,
-              classification: classification.tag,
-              classificationReason: classification.reason,
-              sentAt: msgDate,
-            })
-            .onConflictDoNothing({ target: outreachMessages.messageId })
-            .returning({ id: outreachMessages.id });
-
-          await tx
-            .update(campaignLeads)
-            .set({
-              status: isUnsub ? "unsubscribed" : "replied",
-              leadTag: classification.tag,
-              classificationReason: classification.reason,
-              repliedAt: msgDate,
-              nextSendAt: null,
-              // Only a message not seen before needs a new answer: a failed run re-reads the same UIDs.
-              ...(inserted ? { answeredAt: null } : {}),
-            })
-            .where(eq(campaignLeads.id, lead.id));
-        });
-
-        if (isUnsub) {
-          // They may write from another address than the one we email: block both.
-          for (const address of new Set([fromEmail, lead.email.toLowerCase()])) {
-            await addInternalSuppression(mailbox.accountId, "email", address, "unsubscribe");
-          }
-        }
-        synced++;
       }
     } finally {
       lock.release();
     }
     await client.logout();
 
-    await db
-      .update(mailboxes)
-      .set({ lastImapUid: maxUid, lastSyncedAt: now, lastError: null })
-      .where(eq(mailboxes.id, mailbox.id));
+    await db.update(mailboxes).set({ lastSyncedAt: now, lastError: null }).where(eq(mailboxes.id, mailbox.id));
     return { synced, bounces };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "IMAP sync failed";
