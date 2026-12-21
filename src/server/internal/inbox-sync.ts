@@ -1,16 +1,18 @@
 import "server-only";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, like, lte, ne, or, sql } from "drizzle-orm";
 import { ImapFlow, type FetchMessageObject } from "imapflow";
 import { db } from "@/db";
 import { campaignLeads, mailboxes, outreachMessages } from "@/db/schema";
 import { classifyReply } from "./ai";
 import { decryptSecret } from "./crypto";
-import { markMailboxError, type MailboxRow } from "./mailboxes";
+import { CONNECTION_FAILED, markMailboxError, type MailboxRow } from "./mailboxes";
 import { addInternalSuppression } from "./suppression";
 
 const BOUNCE_SENDERS = /(mailer-daemon|postmaster|mail delivery subsystem|delivery status)/i;
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// An errored account is still listened to, but a wrong password is not tried on every tick.
+const ERRORED_RETRY_MS = 15 * 60 * 1000;
 
 /** Detects whether an incoming message is a delivery failure (bounce/NDR). */
 export function isBounceMessage(fromEmail: string, subject: string): boolean {
@@ -303,17 +305,29 @@ export async function syncMailboxInbox(mailbox: MailboxRow, now = new Date()): P
     }
     await client.logout();
 
-    await db.update(mailboxes).set({ lastSyncedAt: now, lastError: null }).where(eq(mailboxes.id, mailbox.id));
+    // A check that works undoes a connection failure, not a refused sign-in or sending limit. Paused stays paused.
+    await db
+      .update(mailboxes)
+      .set({
+        lastSyncedAt: now,
+        lastError: null,
+        status: sql`case when ${mailboxes.status} = 'error' then 'active' else ${mailboxes.status} end`,
+      })
+      .where(
+        and(
+          eq(mailboxes.id, mailbox.id),
+          or(ne(mailboxes.status, "error"), like(mailboxes.lastError, `${CONNECTION_FAILED}%`)),
+        ),
+      );
     return { synced, bounces };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "IMAP sync failed";
-    // Marking a paused mailbox as errored would undo the pause and block replies from it.
-    if (mailbox.status !== "paused") await markMailboxError(mailbox.id, msg);
+    await markMailboxError(mailbox.id, CONNECTION_FAILED + msg);
     throw err;
   }
 }
 
-/** Polls all active and paused mailboxes: replies to a paused account still arrive. */
+/** Polls every mailbox: replies and opt-outs still arrive at a paused or errored account. */
 export async function syncAllInternalInboxes(now = new Date()): Promise<{
   checked: number;
   synced: number;
@@ -323,7 +337,13 @@ export async function syncAllInternalInboxes(now = new Date()): Promise<{
   const rows = await db
     .select()
     .from(mailboxes)
-    .where(inArray(mailboxes.status, ["active", "paused"]))
+    .where(
+      or(
+        ne(mailboxes.status, "error"),
+        isNull(mailboxes.lastSyncedAt),
+        lte(mailboxes.lastSyncedAt, new Date(now.getTime() - ERRORED_RETRY_MS)),
+      ),
+    )
     .orderBy(sql`${mailboxes.lastSyncedAt} asc nulls first`);
 
   let synced = 0;

@@ -11,13 +11,35 @@ import {
 } from "@/db/schema";
 import { personalizeEmail } from "./ai";
 import { isOneAddress } from "./enrich";
-import { markMailboxError, markMailboxSent, pickReadyMailbox, sendingAddress } from "./mailboxes";
+import {
+  CONNECTION_FAILED,
+  markMailboxError,
+  markMailboxSent,
+  pickReadyMailbox,
+  sendingAddress,
+} from "./mailboxes";
 import { sendViaMailbox } from "./mailer";
 import { suppressionHits } from "./suppression";
 
 const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 // Longer than the cron route's 60 s limit.
 const CLAIM_LEASE_MS = 15 * 60 * 1000;
+const NETWORK_CODES = ["ECONNECTION", "ETIMEDOUT", "ESOCKET", "EDNS"];
+// Some servers refuse our own sender at RCPT TO as well.
+const OWN_FAULT = /relay|quota|limit|sender/i;
+
+type SendError = { command?: string; code?: string; responseCode?: number | false; response?: string };
+
+/** Whether the server refused this recipient, as opposed to the sending account. */
+function refusedRecipient({ command, responseCode, response = "" }: SendError): "for_now" | "for_good" | null {
+  if (command !== "RCPT TO" || !responseCode || responseCode < 400) return null;
+  if (responseCode < 500) return "for_now";
+  const status = /^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})\b/.exec(response)?.[1];
+  const forGood = status
+    ? /^5\.(2\.|1\.(?![78]$))/.test(status)
+    : (responseCode === 550 || responseCode === 553) && !OWN_FAULT.test(response);
+  return forGood ? "for_good" : null;
+}
 
 export function isSendDay(sendDays: string[], now = new Date()): boolean {
   const today = DAY_NAMES[now.getUTCDay()];
@@ -229,7 +251,21 @@ export async function runInternalSendTick(
       });
       sent++;
     } catch (err) {
-      await markMailboxError(mailbox.id, err instanceof Error ? err.message : "Send failed");
+      const failure = err as SendError;
+      const refused = refusedRecipient(failure);
+      if (refused === "for_good") {
+        // No do-not-contact entry: those are permanent (D-06).
+        await db
+          .update(campaignLeads)
+          .set({ status: "bounced", leadTag: "bounce", nextSendAt: null })
+          .where(eq(campaignLeads.id, lead.id));
+      } else if (!refused) {
+        // "for_now" changes nothing: the lease retries it. A missing responseCode is false, and false < 500.
+        const unreachable =
+          NETWORK_CODES.includes(failure.code ?? "") || (!!failure.responseCode && failure.responseCode < 500);
+        const message = err instanceof Error ? err.message : "Send failed";
+        await markMailboxError(mailbox.id, (unreachable ? CONNECTION_FAILED : "") + message);
+      }
       errors++;
     }
   }

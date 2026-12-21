@@ -156,9 +156,13 @@ export async function markMailboxSent(mailboxId: string, now = new Date()): Prom
     .where(eq(mailboxes.id, mailboxId));
 }
 
+/** Starts `lastError` when the server could not be reached: the next successful check undoes it. */
+export const CONNECTION_FAILED = "Connection failed: ";
+
+/** Only an active account changes, so a pause and an earlier error message both survive. */
 export async function markMailboxError(mailboxId: string, message: string): Promise<void> {
   await db
     .update(mailboxes)
     .set({ status: "error", lastError: message.slice(0, 300) })
-    .where(eq(mailboxes.id, mailboxId));
+    .where(and(eq(mailboxes.id, mailboxId), eq(mailboxes.status, "active")));
 }
