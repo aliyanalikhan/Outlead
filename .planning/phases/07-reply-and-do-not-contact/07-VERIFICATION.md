@@ -1,45 +1,21 @@
 ---
 phase: 07-reply-and-do-not-contact
-verified: 2026-12-21T07:33:00Z
-status: gaps_found
-score: 9/14 must-haves verified
+verified: 2026-12-21T13:25:56Z
+status: human_needed
+score: 17/20 must-haves verified
 behavior_unverified: 3
 overrides_applied: 0
 re_verification:
   previous_status: gaps_found
-  previous_score: 3/8
+  previous_score: 9/14
   gaps_closed:
-    - "A blocked, unsubscribed or bounced address is never emailed through a multi-address cell (CR-03)"
-    - "A failing paused mailbox no longer holds up inbox sync for other accounts (CR-02)"
+    - "Replies and opt-outs are read from every connected account (CR-05)"
+    - "A reply whose only opt-out phrase is in quoted text adds no do-not-contact entry (WR-12, HTML-only replies)"
   gaps_remaining: []
   regressions: []
-gaps:
-  - truth: "Replies and opt-outs are read from every connected account (goal: answer a lead and control who is never contacted; SC2)"
-    status: failed
-    reason: "lastImapUid is saved only after the whole fetch loop (inbox-sync.ts line 224). A new mailbox starts at 0 and reads its entire INBOX with full source. If that does not finish inside one function run (maxDuration 60 s), no progress is saved and the next run starts again at UID 1, so new replies and unsubscribes never arrive while the scheduler keeps sending (CR-05). Existed before this phase. Established by reading the code; the mailbox size at which it happens was not measured."
-    artifacts:
-      - path: "src/server/internal/inbox-sync.ts"
-        issue: "Progress saved once, after the loop; first sync reads all history (lines 107-115, 222-225)"
-      - path: "src/server/internal/inbox-sync.ts"
-        issue: "Lead is matched by sender address with no date or 'was emailed' condition, so mail from before the account was connected marks a lead replied and can add permanent blocks (lines 160-167)"
-    missing:
-      - "Start a new mailbox at its current end (uidNext - 1), or search since mailboxes.created_at"
-      - "Save lastImapUid after each handled message, including every continue path"
-      - "Test: a sync that fails on the second message keeps the progress of the first"
-  - truth: "A reply whose only opt-out phrase is in quoted text adds no do-not-contact entry and the lead can still be answered (07-05, CR-01, D-06)"
-    status: partial
-    reason: "Holds for plain-text quoting. Fails for an HTML-only reply: tags become spaces, so the quoted 'Reply unsubscribe to opt out' is classified as the lead's words and adds a permanent block (WR-12). Reproduced. Needs both an opt-out phrase in our email and an HTML-only reply. The same classifier also reads our own 'Re:' subject and 'remove metadata' as opt-outs."
-    artifacts:
-      - path: "src/server/internal/inbox-sync.ts"
-        issue: "extractPlainText keeps HTML blockquotes and no line breaks (lines 36-49)"
-      - path: "src/server/internal/ai.ts"
-        issue: "Opt-out phrases have no word boundaries; the Re: subject is classified (lines 165-168)"
-    missing:
-      - "Drop <blockquote> content and turn block tags into newlines before stripping tags"
-      - "Add word boundaries; ignore a 'Re:' subject but keep other subjects (List-Unsubscribe mail has subject 'unsubscribe')"
 behavior_unverified_items:
   - truth: "A reply sent from the inbox arrives at the lead in the same thread, from the sending account that contacted them"
-    test: "Reply from a real connected sending account to a test lead you control"
+    test: "Reply from a real connected sending account to a test lead you control; repeat for a lead whose latest message is an auto-reply"
     expected: "It arrives in the same conversation, from the address the composer showed"
     why_human: "Tests mock the mailer; only headers and account choice are proven"
   - truth: "A draft survives the 60-second refresh and never carries to another lead"
@@ -52,7 +28,7 @@ behavior_unverified_items:
     why_human: "No successful send was run in a browser"
 human_verification:
   - test: "Real reply from a connected sending account (see behavior_unverified_items)"
-    expected: "Same thread, correct sender; row moves from Needs reply to Replied; answering again from the lead moves it back"
+    expected: "Same thread, correct sender; row moves from Needs reply to Replied; a new message from the lead moves it back"
     why_human: "No real email has been sent"
   - test: "Open /app/suppression in internal mode: add emails, domains and one bad line; remove one entry; check 1440px and 375px"
     expected: "Bad line stays in the box, confirm prompt text is right, Saving… label shows, unsubscribe and bounce rows read Permanent, layout matches the design's setup pages"
@@ -66,6 +42,9 @@ human_verification:
   - test: "Apply drizzle/0016_answered_at.sql to production before deploying"
     expected: "campaign_leads.answered_at and outreach_messages.mailbox_email both exist"
     why_human: "Verifier does not query or migrate shared databases"
+  - test: "Owner decides whether WR-11 (base64 mail shown raw, its opt-out missed), WR-17 (one bad message stops a mailbox) and WR-01 (sent reply reported as failed) are fixed before shipping"
+    expected: "A fix plan, or a written acceptance"
+    why_human: "None breaks a stated success criterion in the normal path; the risk is the owner's to accept"
   - test: "Review the judgment-tier prohibitions (table below)"
     expected: "Owner agrees with each verdict"
     why_human: "Judgment-tier verdicts from an LLM are not authoritative (unverified-prohibition: human review recommended)"
@@ -74,11 +53,11 @@ human_verification:
 # Phase 7: Reply and Do Not Contact Verification Report
 
 **Phase Goal:** A customer can answer a lead from the app and control who is never contacted
-**Verified:** 2026-12-21T07:33:00Z
-**Status:** gaps_found
-**Re-verification:** Yes, after gap plans 07-04 and 07-05
+**Verified:** 2026-12-21T13:25:56Z
+**Status:** human_needed
+**Re-verification:** Yes, after gap plan 07-06 and fix 9c0a94f (CR-06)
 
-Both earlier gaps are closed. Two gaps remain: inbox sync can fail to ever read a large mailbox (CR-05, older than the phase, missed by the first verification), and one 07-05 must-have is false for HTML-only replies.
+Both gaps are closed and CR-06 is fixed. No open review finding fails a success criterion in the normal path. What is left needs a person: a real send, three screens, the production migration and a decision on a few warnings.
 
 ## Goal Achievement
 
@@ -86,58 +65,74 @@ Both earlier gaps are closed. Two gaps remain: inbox sync can fail to ever read 
 
 | # | Truth | Status | Evidence |
 |---|-------|--------|----------|
-| 1 | SC1: reply arrives in the same thread, from the contacting account | PRESENT_BEHAVIOR_UNVERIFIED | `reply.ts` picks the account of the latest outbound message and sets In-Reply-To and References; no real send |
-| 2 | SC2: reply shows its sender address, lead moves to Replied, a new message moves it back | VERIFIED | `answeredAt` set in `reply.ts`, cleared in `inbox-sync.ts` only for a newly stored message; tests pass. Depends on truth 12 for the message being read |
+| 1 | SC1: reply arrives in the same thread, from the contacting account | PRESENT_BEHAVIOR_UNVERIFIED | `reply.ts` uses the account of the latest outbound message and sets In-Reply-To and References; no real send. See WR-02 |
+| 2 | SC2: reply shows its sender address, lead moves to Replied, a new message moves it back | VERIFIED | `answeredAt` set in `reply.ts`, cleared in `inbox-sync.ts` only for a newly stored message; test |
 | 3 | SC3: server refuses a reply to an unsubscribed, bounced or blocked lead | VERIFIED | `getReplyState` runs inside `sendInternalReply` |
 | 4 | SC4: add and remove blocks, unsubscribes not removable, own entries only | VERIFIED | `removeBlocked` filters id, account and reason manual; `listBlocked` filters account |
-| 5 | A cell that is not one bare address is never emailed or replied to | VERIFIED | `isOneAddress` in `scheduler.ts` line 93 before the block lookup, and in `reply.ts` line 83; test "never emails a cell that is not one bare address" |
-| 6 | CSV, dataset, search and finder imports store only one bare address | VERIFIED | `parseCsvLeads` and all four `campaignLeads` inserts in `service.ts` check it; CSV unit test |
-| 7 | Overlapping ticks send a due follow-up once | VERIFIED | 15-minute lease written in the locking transaction; overlap test |
-| 8 | A reply made while a tick holds a lead still stops the sequence | VERIFIED | Status and `nextSendAt` re-check plus conditional update; two tests |
-| 9 | A failing or hanging mailbox goes to the back of the queue; IMAP is bounded; paused stays paused | VERIFIED | `lastSyncedAt` written before connecting; 10/10/15 s timeouts and an `error` handler; two tests. The mailboxes page reads "Last checked" |
-| 10 | A quoted-only opt-out phrase adds no block | FAILED | Gap 2 (HTML-only replies) |
-| 11 | A typed opt-out above or below quotes still blocks; the stored message keeps its quotes | VERIFIED | `stripQuoted` unit test; stored body asserted. Base64 bodies are not decoded (WR-11, declared out of scope) |
-| 12 | Replies and opt-outs are read from every connected account | FAILED | Gap 1 |
-| 13 | Draft survives the refresh and does not carry to another lead | PRESENT_BEHAVIOR_UNVERIFIED | Keyed by `open` and lead id; no committed test |
+| 5 | A cell that is not one bare address is never emailed or replied to | VERIFIED | `isOneAddress` in `scheduler.ts` and `reply.ts`; test |
+| 6 | Imports store only one bare address | VERIFIED | Unchanged since last verification; CSV unit test |
+| 7 | Overlapping ticks send a due follow-up once | VERIFIED | Lease in the locking transaction; overlap test |
+| 8 | A reply made while a tick holds a lead still stops the sequence | VERIFIED | Re-check plus conditional update; two tests |
+| 9 | A failing mailbox goes to the back of the queue; IMAP is bounded; a paused account is never changed by a failed check or send | VERIFIED | `lastSyncedAt` written before connecting; timeouts; `markMailboxError` changes only active rows; tests |
+| 10 | A quoted-only opt-out adds no block, HTML included, and the stored message keeps the quote | VERIFIED | `dropBlockquotes` plus `stripQuoted`; unit and integration tests; verifier's own Gmail-style sample |
+| 11 | A typed opt-out above, below or between quotes, or the subject unsubscribe, still blocks | VERIFIED | CR-06 fixed (below). Holds for text the app can read; base64 is not decoded (WR-11) |
+| 12 | Replies and opt-outs are read from every connected account; a large mailbox gets further every run | VERIFIED | `lastImapUid` saved after each handled message; test "keeps its place". See WR-17 |
+| 13 | Draft survives the refresh and does not carry to another lead | PRESENT_BEHAVIOR_UNVERIFIED | Keyed by lead; no committed test |
 | 14 | Sending state and shortcut guard; success clears the box | PRESENT_BEHAVIOR_UNVERIFIED | Code in `thread-controls.tsx`; never exercised |
+| 15 | Mail from before the account was first used changes nothing | VERIFIED | `internalDate < cutoff` returns first; test |
+| 16 | Replies that arrived while a removed account was disconnected are read after reconnecting | VERIFIED | `usedSince` takes the first outbound send; test |
+| 17 | Our own subject coming back, and words that only contain an opt-out phrase, add no entry | VERIFIED | Sent subjects removed, whole-word pattern; integration and unit tests |
+| 18 | An errored account is still read, at most every 15 minutes | VERIFIED | Query in `syncAllInternalInboxes`; test |
+| 19 | A refused recipient stops that lead and leaves the account active | VERIFIED | `refusedRecipient`; nodemailer does set `command: "RCPT TO"`. Policy refusals (5.7.1) still blame the account, as 07-06 Task 3 specifies (WR-13) |
+| 20 | A connection failure is undone by the next good check; sign-in and limit errors stay | VERIFIED | `CONNECTION_FAILED` prefix and conditional success update; two tests |
 
-**Score:** 9/14 (3 present, behavior-unverified; 2 failed)
+**Score:** 17/20 (3 present, behavior-unverified; 0 failed)
 
-The other 07-01 to 07-03 frontmatter truths passed the first verification. Their code is unchanged since then apart from the lines above, and artifacts still exist. The two `backstop` truths still rest on `test-results/phase-07/app-send-failed.png` and `app-375-long-draft.png` (files present, not reopened).
+The other 07-01 to 07-03 frontmatter truths passed the first verification and their code is unchanged. The two `backstop` truths still rest on `test-results/phase-07/app-send-failed.png` and `app-375-long-draft.png` (files present, not reopened).
 
-### Judgment of the new 07-REVIEW findings
+### CR-06 fix (commit 9c0a94f)
+
+An opening blockquote tag now leaves a `>` line, so `stripQuoted` removes only the attribution line instead of cutting everything after it. Run by the verifier against the real functions:
+
+| Sample | Tag |
+|--------|-----|
+| Gmail HTML, quote only (opt-out phrase inside the quote) | not unsubscribe |
+| Gmail HTML, opt-out typed above the quote | unsubscribe |
+| Gmail HTML, opt-out typed below attribution and quote | unsubscribe |
+| Interleaved between two quotes | unsubscribe |
+| Apple Mail, attribution inside the blockquote | not unsubscribe |
+| Quote first, "remove me" typed after | unsubscribe |
+
+The new unit case covers the attribution line the earlier test lacked. Unit tests: 19/19.
+
+### Open review findings against the must-haves
 
 | Finding | Breaks a must-have or success criterion? | Verdict |
 |---------|------------------------------------------|---------|
-| CR-05 a large mailbox never advances | Yes, for that account: replies never reach the inbox and opt-outs are never applied, which breaks the goal and SC2 | BLOCKER (gap 1) |
-| WR-12 false unsubscribes | Yes: the 07-05 quoted-text truth, for HTML-only replies | BLOCKER (gap 2), narrow |
-| WR-13 errored mailbox is not synced; one bad recipient errors a mailbox | No stated truth. Opt-outs sent to an errored account go unread while other accounts keep emailing. The error is visible and Test clears it | WARNING, fix soon |
-| WR-14 broken mailboxes delay others | No: delay, not a stall | WARNING |
-| WR-15 internal tick abandoned without `waitUntil` | No: truth 7 covers overlap and holds. An abandoned send can be repeated after the lease | WARNING, cheap to fix |
+| WR-02 subject taken from the latest message | Edge only: if that message is an auto-reply, the subject becomes `Re: Automatic reply: …`, and a mail client that threads by subject starts a new conversation (SC1). Matches the 07-01 threading rule | WARNING, check in the real send |
+| WR-17 one unrecordable message holds its mailbox | Edge only: needs a crafted or malformed message (oversized address or Message-ID, impossible date). Then truth 12 fails for that mailbox. Read in code; not run against a database | WARNING, small fix, recommended |
+| WR-11 base64 bodies not decoded | No success criterion. Such a lead message shows as gibberish and its opt-out adds no block (reproduced). Any reply still stops that campaign's sequence, but a later campaign can email them | WARNING, the largest hole in "who is never contacted" |
+| WR-12 signature or footer text | No: not quoted text. Can block, permanently, a lead who did not opt out (reproduced) | WARNING |
+| WR-13 policy refusal errors every mailbox | No: the plan defines which refusals are the recipient's | WARNING |
+| WR-01 sent reply reported as failed | No stated truth; can email a lead twice | WARNING |
+| WR-05 a reply stops one campaign only | No stated truth | WARNING |
+| WR-06 block then remove resumes unclaimed leads | No: those sequences were never stopped | WARNING |
+| WR-07 block added during personalization | No stated truth; one email can go out in a window of under a minute | WARNING |
+| WR-09 old manual entries stay removable | No: data from before the phase | WARNING |
+| WR-10 weak bounce detection | No stated truth; can add a permanent block | WARNING |
+| WR-03, WR-04, WR-08, WR-14, WR-15, WR-16, IN-01 to IN-07 | No | WARNING or info |
 
-CR-05 and WR-13 share a file and a theme (opt-outs not read); one plan can cover CR-05, WR-12 and WR-13.
-
-If the owner accepts a gap, add an entry to this file's frontmatter. Example for gap 2, which 07-05-SUMMARY already names as a limit:
-
-```yaml
-overrides:
-  - must_have: "A reply whose only opt-out phrase is in quoted text adds no do-not-contact entry and the lead can still be answered"
-    reason: "Plain-text quoting is covered; HTML-only replies are rare and the default templates have no opt-out phrase"
-    accepted_by: "{name}"
-    accepted_at: "{ISO timestamp}"
-```
-
-Neither gap is scheduled in Phase 8, so nothing is deferred.
+Nothing here is scheduled in Phase 8, so nothing is deferred.
 
 ### Required Artifacts and Key Links
 
-`verify.artifacts`: 15/15 pass across the five plans. `verify.key-links`: 12/13 pass; the one miss is `inbox-sync.ts` to the column `mailboxes.last_synced_at`, which the tool cannot resolve as a file. Confirmed by reading (`syncAllInternalInboxes` updates `lastSyncedAt` before syncing).
+`verify.artifacts`: 20/20 across the six plans. `verify.key-links`: the three misses were checked by reading and are wired: `lastImapUid: msg.uid` and `stripQuoted(extractPlainText(` are present in `inbox-sync.ts` (the tool double-escapes the patterns), and the 07-05 `classifyReply` pattern is superseded by 07-06.
 
 ### Data-Flow Trace
 
 | Artifact | Source | Status |
 |----------|--------|--------|
-| Inbox list and count | `listInternalInbox` queries leads and messages by account | FLOWING, except under gap 1 where inbound rows are never written |
+| Inbox list and count | `listInternalInbox` queries leads and messages by account | FLOWING |
 | Thread and lead card | `getInternalLeadWithMessages` | FLOWING |
 | Block list | `listBlocked` | FLOWING |
 
@@ -145,22 +140,25 @@ Neither gap is scheduled in Phase 8, so nothing is deferred.
 
 | Check | Result |
 |-------|--------|
-| `tsc --noEmit`, 44 integration tests (sync, reply, suppression, inbox), `next build` | pass (run by the orchestrator, not repeated) |
-| Unit tests, run by the verifier | 12/12 pass |
-| `extractPlainText`, `stripQuoted`, `heuristicClassifyReply` on sample replies | HTML-only quoted opt-out, own `Re:` subject and "remove metadata" all return `unsubscribe`; plain-quoted control returns `interested`; base64 opt-out returns `interested` |
+| `tsc`, eslint, unit tests, 60 integration tests, `next build` after 07-06 | pass (orchestrator, not repeated) |
+| `tsc`, eslint, 19 unit tests, 29 internal-sync tests after 9c0a94f | pass (orchestrator) |
+| Unit tests, run by the verifier | 19/19 pass |
+| Opt-out samples through `extractPlainText`, `stripQuoted`, `heuristicClassifyReply` | CR-06 table above; base64 and signature footer reproduce WR-11 and WR-12 |
 
 No probes are declared for this phase. No email was sent.
 
 ### Requirements Coverage
 
+All four IDs appear in PLAN frontmatter and in REQUIREMENTS.md. No orphaned IDs.
+
 | Requirement | Plans | Status |
 |-------------|-------|--------|
-| RPLY-01 | 07-01, 07-02, 07-04 | NEEDS HUMAN (real send) |
-| RPLY-02 | 07-01, 07-02, 07-05 | BLOCKED by gap 1 for large mailboxes; otherwise satisfied |
-| RPLY-03 | 07-01, 07-02, 07-04, 07-05 | SATISFIED for refusals; gap 2 can refuse a lead who did not opt out |
-| SUPP-01 | 07-03, 07-04, 07-05 | SATISFIED in code; screen needs a look |
+| RPLY-01 | 07-01, 07-02, 07-04, 07-06 | NEEDS HUMAN (real send) |
+| RPLY-02 | 07-01, 07-02, 07-05, 07-06 | SATISFIED |
+| RPLY-03 | 07-01, 07-02, 07-04, 07-05, 07-06 | SATISFIED |
+| SUPP-01 | 07-03, 07-04, 07-05, 07-06 | SATISFIED in code; screen needs a look |
 
-No orphaned IDs. REQUIREMENTS.md shows all four as "Gaps Found", unchecked.
+REQUIREMENTS.md still shows all four as "Gaps Found".
 
 ### Prohibitions (judgment tier, non-authoritative)
 
@@ -172,14 +170,20 @@ No orphaned IDs. REQUIREMENTS.md shows all four as "Gaps Found", unchecked.
 | A user block is never labelled unsubscribed | Holds |
 | No override for unsubscribed or bounced leads | Holds |
 | No vendor names; no dead controls from the design | Holds |
-| No user action makes a system entry removable | Holds; old manual rows from before the phase stay removable (WR-09) |
-| Removing a block restarts no stopped sequence | Holds; leads not yet claimed by a tick were never stopped and will resume (WR-06) |
+| No user action makes a system entry removable | Holds; old manual rows stay removable (WR-09) |
+| Removing a block restarts no stopped sequence | Holds; see WR-06 |
 
 ### Anti-Patterns Found
 
-No TBD, FIXME, XXX, TODO or HACK markers in the files changed by 07-04 and 07-05. The one `shortcut:` comment (`scheduler.ts`, failed or cut-off send after the lease) is intentional.
+No TBD, FIXME, XXX, TODO or HACK markers in the files changed by 07-06 and 9c0a94f. The one `shortcut:` comment (`scheduler.ts`) is intentional.
 
-Earlier review warnings WR-01 to WR-11 remain open and are not gaps. WR-01 (a sent reply reported as failed, so sent twice), WR-05 (a reply stops one campaign only) and WR-07 (block added during personalization ignored) matter most.
+### Human Verification Required
+
+See `human_verification` in the frontmatter: seven items.
+
+### Gaps Summary
+
+None. If WR-11 and WR-17 are to be fixed, one small plan covers both: parse MIME before classifying and storing, and bound the address, Message-ID and date before they reach the database.
 
 ---
 
