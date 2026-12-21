@@ -1,0 +1,236 @@
+import "server-only";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { ImapFlow } from "imapflow";
+import { db } from "@/db";
+import { campaignLeads, mailboxes, outreachMessages, suppressionEntries } from "@/db/schema";
+import { classifyReply } from "./ai";
+import { decryptSecret } from "./crypto";
+import { markMailboxError, type MailboxRow } from "./mailboxes";
+
+const BOUNCE_SENDERS = /(mailer-daemon|postmaster|mail delivery subsystem|delivery status)/i;
+const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+
+/** Detects whether an incoming message is a delivery failure (bounce/NDR). */
+export function isBounceMessage(fromEmail: string, subject: string): boolean {
+  return (
+    BOUNCE_SENDERS.test(fromEmail) ||
+    /delivery status notification|undeliverable|mail delivery failed|returned mail/i.test(subject)
+  );
+}
+
+/** Extracts candidate recipient addresses from a bounce body, excluding our own mailbox. */
+export function extractBouncedEmail(text: string, ownEmail: string): string | null {
+  const own = ownEmail.toLowerCase();
+  const matches = text.match(EMAIL_RE) ?? [];
+  for (const m of matches) {
+    const clean = m.toLowerCase();
+    if (clean === own) continue;
+    if (BOUNCE_SENDERS.test(clean)) continue;
+    return clean;
+  }
+  return null;
+}
+
+/** Best-effort plain-text body extraction from a raw RFC822 message buffer. */
+export function extractPlainText(raw: string): string {
+  const sepIdx = raw.indexOf("\r\n\r\n");
+  const body = sepIdx >= 0 ? raw.slice(sepIdx + 4) : raw;
+  const plainMatch = /Content-Type:\s*text\/plain[\s\S]*?\r\n\r\n([\s\S]*?)(?:\r\n--|$)/i.exec(body);
+  const candidate = plainMatch ? plainMatch[1] : body;
+  return candidate
+    .replace(/=\r\n/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\s+\n/g, "\n")
+    .trim()
+    .slice(0, 8000);
+}
+
+/** Verifies IMAP login credentials without modifying any messages. */
+export async function verifyMailboxImap(mailbox: MailboxRow): Promise<{ ok: true } | { ok: false; error: string }> {
+  const client = new ImapFlow({
+    host: mailbox.imapHost,
+    port: mailbox.imapPort,
+    secure: mailbox.imapPort === 993,
+    auth: { user: mailbox.email, pass: decryptSecret(mailbox.appPasswordEnc) },
+    logger: false,
+  });
+  try {
+    await client.connect();
+    await client.logout();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "IMAP verify failed" };
+  }
+}
+
+/** Polls one mailbox for new replies/bounces since `lastImapUid`. */
+export async function syncMailboxInbox(mailbox: MailboxRow, now = new Date()): Promise<{ synced: number; bounces: number }> {
+  const client = new ImapFlow({
+    host: mailbox.imapHost,
+    port: mailbox.imapPort,
+    secure: mailbox.imapPort === 993,
+    auth: { user: mailbox.email, pass: decryptSecret(mailbox.appPasswordEnc) },
+    logger: false,
+  });
+
+  let synced = 0;
+  let bounces = 0;
+  let maxUid = mailbox.lastImapUid;
+
+  try {
+    await client.connect();
+    const lock = await client.getMailboxLock("INBOX");
+    try {
+      const range = `${mailbox.lastImapUid + 1}:*`;
+      for await (const msg of client.fetch(
+        range,
+        { uid: true, envelope: true, source: true },
+        { uid: true },
+      )) {
+        if (msg.uid <= mailbox.lastImapUid) continue;
+        if (msg.uid > maxUid) maxUid = msg.uid;
+
+        const env = msg.envelope;
+        const fromEmail = env?.from?.[0]?.address?.toLowerCase() ?? "";
+        const subject = env?.subject ?? "";
+        const messageId = env?.messageId || `<imap-${mailbox.id}-${msg.uid}>`;
+        const inReplyTo = env?.inReplyTo ?? null;
+        const rawSource = msg.source ? msg.source.toString("utf8") : "";
+        const bodyText = extractPlainText(rawSource);
+
+        if (isBounceMessage(fromEmail, subject)) {
+          const failedAddr = extractBouncedEmail(bodyText, mailbox.email);
+          if (failedAddr) {
+            await db
+              .update(campaignLeads)
+              .set({ status: "bounced", leadTag: "bounce", nextSendAt: null })
+              .where(and(eq(campaignLeads.accountId, mailbox.accountId), eq(campaignLeads.email, failedAddr)));
+            await db
+              .insert(suppressionEntries)
+              .values({ accountId: mailbox.accountId, kind: "email", value: failedAddr, reason: "bounce" })
+              .onConflictDoNothing();
+            bounces++;
+          }
+          continue;
+        }
+
+        if (!fromEmail || fromEmail === mailbox.email.toLowerCase()) continue;
+
+        // Match lead by In-Reply-To message id first, then by sender email.
+        let lead = null;
+        if (inReplyTo) {
+          const [refMsg] = await db
+            .select({ leadId: outreachMessages.leadId })
+            .from(outreachMessages)
+            .where(and(eq(outreachMessages.accountId, mailbox.accountId), eq(outreachMessages.messageId, inReplyTo)))
+            .limit(1);
+          if (refMsg) {
+            const [found] = await db
+              .select()
+              .from(campaignLeads)
+              .where(eq(campaignLeads.id, refMsg.leadId))
+              .limit(1);
+            lead = found ?? null;
+          }
+        }
+        if (!lead) {
+          const [found] = await db
+            .select()
+            .from(campaignLeads)
+            .where(and(eq(campaignLeads.accountId, mailbox.accountId), eq(campaignLeads.email, fromEmail)))
+            .orderBy(desc(campaignLeads.lastSentAt))
+            .limit(1);
+          lead = found ?? null;
+        }
+        if (!lead) continue;
+
+        const classification = await classifyReply(subject, bodyText);
+        const isUnsub = classification.tag === "unsubscribe";
+        const parsedDate = env?.date ? new Date(env.date) : now;
+        const msgDate = Number.isNaN(parsedDate.getTime()) ? now : parsedDate;
+
+        await db
+          .insert(outreachMessages)
+          .values({
+            accountId: mailbox.accountId,
+            campaignId: lead.campaignId,
+            leadId: lead.id,
+            mailboxId: mailbox.id,
+            direction: "inbound",
+            messageId,
+            inReplyTo,
+            fromEmail,
+            toEmail: mailbox.email,
+            subject,
+            bodyText,
+            classification: classification.tag,
+            classificationReason: classification.reason,
+            sentAt: msgDate,
+          })
+          .onConflictDoNothing({ target: outreachMessages.messageId });
+
+        await db
+          .update(campaignLeads)
+          .set({
+            status: isUnsub ? "unsubscribed" : "replied",
+            leadTag: classification.tag,
+            classificationReason: classification.reason,
+            repliedAt: msgDate,
+            nextSendAt: null,
+          })
+          .where(eq(campaignLeads.id, lead.id));
+
+        if (isUnsub) {
+          await db
+            .insert(suppressionEntries)
+            .values({ accountId: mailbox.accountId, kind: "email", value: fromEmail, reason: "unsubscribe" })
+            .onConflictDoNothing();
+        }
+        synced++;
+      }
+    } finally {
+      lock.release();
+    }
+    await client.logout();
+
+    await db
+      .update(mailboxes)
+      .set({ lastImapUid: maxUid, lastSyncedAt: now, lastError: null })
+      .where(eq(mailboxes.id, mailbox.id));
+    return { synced, bounces };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "IMAP sync failed";
+    await markMailboxError(mailbox.id, msg);
+    throw err;
+  }
+}
+
+/** Polls all active mailboxes across all active accounts. */
+export async function syncAllInternalInboxes(now = new Date()): Promise<{
+  checked: number;
+  synced: number;
+  bounces: number;
+  failed: number;
+}> {
+  const rows = await db
+    .select()
+    .from(mailboxes)
+    .where(eq(mailboxes.status, "active"))
+    .orderBy(sql`${mailboxes.lastSyncedAt} asc nulls first`);
+
+  let synced = 0;
+  let bounces = 0;
+  let failed = 0;
+
+  for (const row of rows) {
+    try {
+      const res = await syncMailboxInbox(row, now);
+      synced += res.synced;
+      bounces += res.bounces;
+    } catch {
+      failed++;
+    }
+  }
+  return { checked: rows.length, synced, bounces, failed };
+}

@@ -1,5 +1,8 @@
 import { waitUntil } from "@vercel/functions";
 import { expireStaleHolds } from "@/server/billing/charge";
+import { isInternalProvider } from "@/server/internal/config";
+import { syncAllInternalInboxes } from "@/server/internal/inbox-sync";
+import { runInternalSendTick } from "@/server/internal/scheduler";
 import { pruneExpiredCounters } from "@/server/jobs/queue";
 import { runDueJobs } from "@/server/jobs/run";
 import { syncOutreach } from "@/server/outreach/service";
@@ -33,20 +36,31 @@ export async function GET(request: Request) {
     failed.push("holds");
   });
 
-  // Money first: charge campaign spend and stop budgets the credit no longer covers.
-  const sync = syncOutreach();
-  // An abandoned sync is not suspended inside a transaction; the next run repairs what it leaves.
-  waitUntil(sync.catch(() => {}));
-  // One provider call may take 50 s and the function has 60.
-  await within(started + 35_000, sync).catch((error) => {
-    console.error("Outreach sync failed:", error.message);
-    failed.push("sync");
-  });
+  if (isInternalProvider()) {
+    await within(started + 25_000, syncAllInternalInboxes()).catch((error) => {
+      console.error("Internal inbox sync failed:", error instanceof Error ? error.message : error);
+      failed.push("inbox_sync");
+    });
+    await within(started + 45_000, runInternalSendTick()).catch((error) => {
+      console.error("Internal send tick failed:", error instanceof Error ? error.message : error);
+      failed.push("internal_send");
+    });
+  } else {
+    // Money first: charge campaign spend and stop budgets the credit no longer covers.
+    const sync = syncOutreach();
+    // An abandoned sync is not suspended inside a transaction; the next run repairs what it leaves.
+    waitUntil(sync.catch(() => {}));
+    // One provider call may take 50 s and the function has 60.
+    await within(started + 35_000, sync).catch((error) => {
+      console.error("Outreach sync failed:", error.message);
+      failed.push("sync");
+    });
 
-  await within(started + 45_000, reconcile()).catch((error) => {
-    console.error("Reconciliation failed:", error instanceof Error ? error.message : error);
-    failed.push("reconcile");
-  });
+    await within(started + 45_000, reconcile()).catch((error) => {
+      console.error("Reconciliation failed:", error instanceof Error ? error.message : error);
+      failed.push("reconcile");
+    });
+  }
 
   const ran = await runDueJobs(started + 50_000);
   await pruneExpiredCounters();

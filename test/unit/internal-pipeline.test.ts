@@ -1,0 +1,108 @@
+import { randomBytes } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import { heuristicClassifyReply, renderTemplate } from "@/server/internal/ai";
+import { decryptSecret, encryptSecret } from "@/server/internal/crypto";
+import { parseCsvLeads } from "@/server/internal/discover";
+import {
+  extractEmailsFromHtml,
+  extractSiteSnippet,
+  isDisposableDomain,
+  normalizeDomain,
+} from "@/server/internal/enrich";
+import { extractBouncedEmail, extractPlainText, isBounceMessage } from "@/server/internal/inbox-sync";
+import { effectiveDailyCap } from "@/server/internal/mailboxes";
+import { isSendDay } from "@/server/internal/scheduler";
+
+beforeEach(() => {
+  process.env.MAILBOX_ENC_KEY = randomBytes(32).toString("hex");
+});
+
+describe("internal crypto", () => {
+  it("encrypts and decrypts App Passwords with AES-256-GCM", () => {
+    const enc = encryptSecret("abcd efgh ijkl mnop");
+    expect(enc).not.toContain("abcd");
+    expect(decryptSecret(enc)).toBe("abcd efgh ijkl mnop");
+  });
+
+  it("rejects tampered ciphertext", () => {
+    const enc = encryptSecret("secret-pass");
+    const [iv, tag] = enc.split(":");
+    const tampered = `${iv}:${tag}:${Buffer.from("wrong").toString("base64")}`;
+    expect(() => decryptSecret(tampered)).toThrow();
+  });
+});
+
+describe("mailbox warmup ramp", () => {
+  const dayMs = 24 * 60 * 60 * 1000;
+  it("ramps 5 -> 12 -> dailyCap over 2 weeks", () => {
+    const start = new Date("2026-12-01T00:00:00Z");
+    expect(effectiveDailyCap(25, start, new Date(start.getTime() + 1 * dayMs))).toBe(5);
+    expect(effectiveDailyCap(25, start, new Date(start.getTime() + 7 * dayMs))).toBe(12);
+    expect(effectiveDailyCap(25, start, new Date(start.getTime() + 14 * dayMs))).toBe(25);
+    expect(effectiveDailyCap(10, start, new Date(start.getTime() + 20 * dayMs))).toBe(10);
+  });
+});
+
+describe("ai template and reply heuristics", () => {
+  it("renders template variables safely", () => {
+    expect(renderTemplate("Hi {{first_name}} at {{company}}", { first_name: "Alex", company: "Peak" })).toBe(
+      "Hi Alex at Peak",
+    );
+  });
+
+  it("classifies unsubscribe, ooo, not_interested, and hot replies", () => {
+    expect(heuristicClassifyReply("Re: Hi", "Please unsubscribe me").tag).toBe("unsubscribe");
+    expect(heuristicClassifyReply("Out of Office", "I am away from desk").tag).toBe("ooo");
+    expect(heuristicClassifyReply("Re: Hi", "Not interested, thanks").tag).toBe("not_interested");
+    expect(heuristicClassifyReply("Re: Hi", "Interested, let's hop on a call Tuesday").tag).toBe("hot");
+  });
+});
+
+describe("bounce detection and parsing", () => {
+  it("detects bounces and extracts the failed recipient", () => {
+    expect(isBounceMessage("mailer-daemon@googlemail.com", "Delivery Status Notification (Failure)")).toBe(true);
+    expect(isBounceMessage("alex@agency.com", "Re: Quick question")).toBe(false);
+    expect(
+      extractBouncedEmail(
+        "Your message to dead@agency.com could not be delivered from outreach1@gmail.com",
+        "outreach1@gmail.com",
+      ),
+    ).toBe("dead@agency.com");
+  });
+
+  it("extracts plain text from raw RFC822 message", () => {
+    const raw = "Subject: Hi\r\n\r\nHello world <b>test</b>";
+    expect(extractPlainText(raw)).toBe("Hello world test");
+  });
+});
+
+describe("enrichment and discovery helpers", () => {
+  it("normalizes domains and flags disposable domains", () => {
+    expect(normalizeDomain("https://www.Acme.com/contact?a=1")).toBe("acme.com");
+    expect(isDisposableDomain("mailinator.com")).toBe(true);
+    expect(isDisposableDomain("acme.com")).toBe(false);
+  });
+
+  it("extracts clean emails matching target domain and ignores noise", () => {
+    const html = `
+      <a href="mailto:hello@acme.com">Email</a>
+      <img src="logo@2x.png">
+      noreply@acme.com other@gmail.com team@acme.com
+    `;
+    expect(extractEmailsFromHtml(html, "acme.com")).toEqual(["hello@acme.com", "team@acme.com"]);
+    expect(extractSiteSnippet("<script>x()</script><p>We make   shoes</p>")).toBe("We make shoes");
+  });
+
+  it("parses CSV leads and checks send days", () => {
+    const leads = parseCsvLeads("email,first,last,company\nalex@acme.com,Alex,Lee,Acme,CEO\nbadrow");
+    expect(leads).toHaveLength(1);
+    expect(leads[0]).toMatchObject({ email: "alex@acme.com", firstName: "Alex", companyDomain: "acme.com" });
+
+    // 2026-12-21 is a Monday (UTC)
+    expect(isSendDay(["mon", "tue"], new Date("2026-12-21T10:00:00Z"))).toBe(true);
+    expect(isSendDay(["wed"], new Date("2026-12-21T10:00:00Z"))).toBe(false);
+  });
+});

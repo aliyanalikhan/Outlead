@@ -6,6 +6,7 @@ import {
   Inbox,
   LayoutDashboard,
   ListOrdered,
+  Mail,
   MailCheck,
   Reply,
   Send,
@@ -140,6 +141,7 @@ export const navItems: NavItem[] = [
     emptyBody:
       "Set the instructions, follow-ups and language your emails use, or write your own copy. Buy credits to set up your email sequence.",
   },
+  { slug: "mailboxes", label: "Mailboxes", href: "/app/mailboxes", icon: Mail, group: "setup" },
   { slug: "billing", label: "Billing", href: "/app/billing", icon: CreditCard, group: "account" },
   { slug: "settings", label: "Settings", href: "/app/settings", icon: Settings, group: "account" },
 ];
