@@ -150,6 +150,21 @@ describe("scheduler", () => {
     expect((await box(mailbox.id)).status).toBe("active");
   });
 
+  it("sends a follow-up once when a second tick runs during the send", async () => {
+    const lead = await dueFollowUp(await mailboxFor());
+    let inner: Awaited<ReturnType<typeof runInternalSendTick>> | undefined;
+    send.mockImplementationOnce(async () => {
+      inner = await runInternalSendTick();
+      return { messageId: "<follow-up@sent.test>" };
+    });
+
+    expect(await runInternalSendTick()).toMatchObject({ sent: 1 });
+
+    expect(inner).toMatchObject({ sent: 0 });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await messagesOf(lead.id)).toHaveLength(2);
+  });
+
   it("drops a claimed follow-up when the user writes before it is sent", async () => {
     const lead = await dueFollowUp(await mailboxFor());
     const real = await vi.importActual<typeof import("@/server/internal/ai")>("@/server/internal/ai");
