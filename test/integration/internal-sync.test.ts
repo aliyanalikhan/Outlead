@@ -1,0 +1,224 @@
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { db } from "@/db";
+import { campaignLeads, mailboxes, outreachMessages, suppressionEntries } from "@/db/schema";
+import { personalizeEmail } from "@/server/internal/ai";
+import { encryptSecret } from "@/server/internal/crypto";
+import { syncAllInternalInboxes } from "@/server/internal/inbox-sync";
+import { sendViaMailbox } from "@/server/internal/mailer";
+import { sendInternalReply } from "@/server/internal/reply";
+import { runInternalSendTick } from "@/server/internal/scheduler";
+import { addInternalSuppression, suppressionHits } from "@/server/internal/suppression";
+import { truncateAll } from "../setup/db";
+import { seedAccount, seedCampaign, seedLead, seedMailbox, seedMessage } from "../setup/internal";
+
+type Incoming = { uid: number; envelope: Record<string, unknown>; source: Buffer };
+const imap = vi.hoisted(() => ({ inbox: [] as Incoming[], fail: false }));
+
+vi.mock("imapflow", () => ({
+  ImapFlow: class {
+    async connect() {
+      if (imap.fail) throw new Error("IMAP is down");
+    }
+    async getMailboxLock() {
+      return { release() {} };
+    }
+    async *fetch() {
+      yield* imap.inbox;
+    }
+    async logout() {}
+  },
+}));
+vi.mock("@/server/internal/mailer", () => ({ sendViaMailbox: vi.fn() }));
+vi.mock("@/server/internal/ai", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/server/internal/ai")>();
+  return {
+    ...real,
+    classifyReply: async (subject: string, body: string) => real.heuristicClassifyReply(subject, body),
+    personalizeEmail: vi.fn(real.personalizeEmail),
+  };
+});
+
+// Every query goes to a slow remote database.
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
+const send = vi.mocked(sendViaMailbox);
+let accountId: string;
+let campaign: Awaited<ReturnType<typeof seedCampaign>>;
+
+beforeEach(async () => {
+  await truncateAll();
+  process.env.MAILBOX_ENC_KEY = "ab".repeat(32);
+  imap.inbox = [];
+  imap.fail = false;
+  send.mockReset();
+  send.mockImplementation(async () => ({ messageId: `<${crypto.randomUUID()}@sent.test>` }));
+  accountId = await seedAccount();
+  campaign = await seedCampaign(accountId, [0, 3, 3]);
+});
+
+const mailboxFor = (values: Parameters<typeof seedMailbox>[1] = {}) =>
+  seedMailbox(accountId, { appPasswordEnc: encryptSecret("app-password"), ...values });
+
+/** A lead with step 1 sent and step 2 due. */
+async function dueFollowUp(mailbox: Awaited<ReturnType<typeof mailboxFor>>) {
+  const lead = await seedLead(campaign, {
+    status: "contacted",
+    currentStep: 1,
+    lastSentAt: new Date(Date.now() - 4 * 86_400_000),
+    nextSendAt: new Date(Date.now() - 60_000),
+  });
+  await seedMessage(lead, { mailboxId: mailbox.id, mailboxEmail: mailbox.email });
+  return lead;
+}
+
+function incoming(uid: number, from: string, body: string, inReplyTo?: string): Incoming {
+  return {
+    uid,
+    envelope: {
+      from: [{ address: from }],
+      subject: "Re: Quick question",
+      messageId: `<in-${uid}@lead.test>`,
+      inReplyTo,
+      date: new Date(),
+    },
+    source: Buffer.from(`Subject: Re\r\n\r\n${body}`),
+  };
+}
+
+const reload = async (id: string) => (await db.select().from(campaignLeads).where(eq(campaignLeads.id, id)))[0];
+const box = async (id: string) => (await db.select().from(mailboxes).where(eq(mailboxes.id, id)))[0];
+const messagesOf = (leadId: string) => db.select().from(outreachMessages).where(eq(outreachMessages.leadId, leadId));
+
+describe("scheduler", () => {
+  it("stores the alias as sender and the login address beside it", async () => {
+    const mailbox = await mailboxFor({ fromEmail: "hello@brand.test" });
+    const lead = await seedLead(campaign);
+
+    expect(await runInternalSendTick()).toMatchObject({ sent: 1 });
+
+    expect(await messagesOf(lead.id)).toMatchObject([{ fromEmail: "hello@brand.test", mailboxEmail: mailbox.email }]);
+    expect(await reload(lead.id)).toMatchObject({ status: "contacted", currentStep: 1, assignedMailboxId: mailbox.id });
+    expect((await reload(lead.id)).nextSendAt).not.toBeNull();
+  });
+
+  it("completes a manually blocked lead and does not restart when the block is removed", async () => {
+    const lead = await dueFollowUp(await mailboxFor());
+    await addInternalSuppression(accountId, "email", lead.email);
+
+    await runInternalSendTick();
+    expect(await reload(lead.id)).toMatchObject({ status: "completed", nextSendAt: null });
+
+    await db.delete(suppressionEntries);
+    await runInternalSendTick();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("labels a stopped lead by the system reason", async () => {
+    await mailboxFor();
+    const out = await seedLead(campaign, { email: "out@list.test" });
+    const gone = await seedLead(campaign, { email: "gone@list.test" });
+    await addInternalSuppression(accountId, "email", out.email, "unsubscribe");
+    await addInternalSuppression(accountId, "email", gone.email, "bounce");
+
+    await runInternalSendTick();
+    await runInternalSendTick();
+
+    expect((await reload(out.id)).status).toBe("unsubscribed");
+    expect((await reload(gone.id)).status).toBe("bounced");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("drops a claimed follow-up when the user writes before it is sent", async () => {
+    const lead = await dueFollowUp(await mailboxFor());
+    const real = await vi.importActual<typeof import("@/server/internal/ai")>("@/server/internal/ai");
+    vi.mocked(personalizeEmail).mockImplementationOnce(async (input) => {
+      await sendInternalReply(accountId, lead.id, "Writing myself");
+      return real.personalizeEmail(input);
+    });
+
+    expect(await runInternalSendTick()).toMatchObject({ sent: 0, skipped: 1 });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][1].text).toBe("Writing myself");
+  });
+
+  it("does not re-arm the sequence when the user writes while a follow-up is being sent", async () => {
+    const lead = await dueFollowUp(await mailboxFor());
+    send.mockImplementationOnce(async () => {
+      await sendInternalReply(accountId, lead.id, "Writing myself");
+      return { messageId: "<follow-up@sent.test>" };
+    });
+
+    expect(await runInternalSendTick()).toMatchObject({ sent: 1 });
+
+    expect(await reload(lead.id)).toMatchObject({ nextSendAt: null, currentStep: 2, status: "contacted" });
+  });
+});
+
+describe("inbox sync", () => {
+  it("returns an answered lead to Needs reply only for a message it had not stored", async () => {
+    const mailbox = await mailboxFor();
+    const lead = await seedLead(campaign, {
+      status: "replied",
+      currentStep: 1,
+      repliedAt: new Date(Date.now() - 60_000),
+      answeredAt: new Date(),
+    });
+    const sent = await seedMessage(lead, { mailboxId: mailbox.id });
+    imap.inbox = [incoming(5, lead.email, "One more question", sent.messageId)];
+
+    await syncAllInternalInboxes();
+    expect((await reload(lead.id)).answeredAt).toBeNull();
+
+    // A failed run re-reads the same UID range.
+    await db.update(campaignLeads).set({ answeredAt: new Date() });
+    await db.update(mailboxes).set({ lastImapUid: 0 });
+    await syncAllInternalInboxes();
+    expect((await reload(lead.id)).answeredAt).not.toBeNull();
+    expect(await messagesOf(lead.id)).toHaveLength(2);
+  });
+
+  it("lists both addresses when the unsubscribe comes from another one", async () => {
+    const mailbox = await mailboxFor();
+    const lead = await seedLead(campaign, { status: "contacted", currentStep: 1, lastSentAt: new Date() });
+    const sent = await seedMessage(lead, { mailboxId: mailbox.id });
+    await addInternalSuppression(accountId, "email", lead.email);
+    imap.inbox = [incoming(1, "assistant@lead.test", "Please unsubscribe us", sent.messageId)];
+
+    await syncAllInternalInboxes();
+
+    expect((await reload(lead.id)).status).toBe("unsubscribed");
+    for (const email of [lead.email, "assistant@lead.test"]) {
+      expect(await suppressionHits(accountId, email)).toMatchObject([{ value: email, reason: "unsubscribe" }]);
+    }
+  });
+
+  it("attaches a message without In-Reply-To to the lead that was emailed", async () => {
+    await mailboxFor();
+    const emailed = await seedLead(campaign, {
+      email: "both@lead.test",
+      status: "contacted",
+      currentStep: 1,
+      lastSentAt: new Date(),
+    });
+    const other = await seedLead(await seedCampaign(accountId), { email: "both@lead.test" });
+    imap.inbox = [incoming(1, "both@lead.test", "Who is this?")];
+
+    await syncAllInternalInboxes();
+
+    expect((await reload(emailed.id)).status).toBe("replied");
+    expect((await reload(other.id)).status).toBe("pending");
+  });
+
+  it("reads a paused mailbox and leaves it paused when the sync fails", async () => {
+    const mailbox = await mailboxFor({ status: "paused" });
+
+    expect(await syncAllInternalInboxes()).toMatchObject({ checked: 1, failed: 0 });
+    expect((await box(mailbox.id)).lastSyncedAt).not.toBeNull();
+
+    imap.fail = true;
+    expect(await syncAllInternalInboxes()).toMatchObject({ checked: 1, failed: 1 });
+    expect(await box(mailbox.id)).toMatchObject({ status: "paused", lastError: null });
+  });
+});
