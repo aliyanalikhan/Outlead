@@ -2,17 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Internal Outreach Usability
-current_phase_name: defining requirements
-status: planning
-stopped_at: Phase 7 context gathered
-last_updated: "2026-12-21T04:00:07.527Z"
+current_phase: 07
+current_phase_name: reply-and-do-not-contact
+status: executing
+stopped_at: Completed 07-01-PLAN.md
+last_updated: "2026-12-21T05:37:50.650Z"
 last_activity: 2026-12-21
 last_activity_desc: Milestone v1.1 started
 progress:
   total_phases: 2
   completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
+  total_plans: 3
+  completed_plans: 1
   percent: 0
 ---
 
@@ -23,14 +24,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-30)
 
 **Core value:** A paying customer can go from "enter my domain" to an AI campaign sending emails and replies landing in their inbox, with every action billed correctly against their own wallet and never against another customer.
-**Current focus:** Phase 06 — verification
+**Current focus:** Phase 07 — reply-and-do-not-contact
 
 ## Current Position
 
-Phase: Not started (defining requirements)
-Plan: —
-Status: Defining requirements
-Last activity: 2026-12-21 — Milestone v1.1 started
+Phase: 07 (reply-and-do-not-contact) — EXECUTING
+Plan: 2 of 3
+Status: Ready to execute
+Last activity: 2026-12-21 — Phase 07 execution started
 
 ## Performance Metrics
 
@@ -58,6 +59,7 @@ Last activity: 2026-12-21 — Milestone v1.1 started
 |------|----------|-------|-------|
 | Phase 02 P01 | 59min | 4 tasks | 17 files |
 | Phase 06 P01 | ~1h | 3 tasks | 13 files |
+| Phase 07 P01 | 62min | 3 tasks | 18 files |
 
 ## Accumulated Context
 
@@ -73,6 +75,8 @@ Recent decisions affecting current work:
 - [Phase 02]: Recorded debt is stored on the wallet and paid inside the top-up transaction before the reservation is sized (D-15)
 - [Phase 02]: Chosen daily budget is stored apart from the budget in effect; stopped_for_credit dropped
 - [Phase 02]: A refused budget raise is taken back only on a certain refusal; 429 or unclear errors keep the record
+- [Phase 07]: campaign_leads.answered_at records an answered reply; outreach_messages.mailbox_email keeps the sending account identifiable after removal
+- [Phase 07]: A manual block sets a lead to completed, so removing it cannot restart the sequence
 
 ### Pending Todos
 
@@ -88,6 +92,7 @@ None yet.
 - [Phase 4]: Research flag: whether Explee rejects a person_id that isn't in the campaign; webhook availability on the bought plan; CAMP-10 sender name needs the Standard plan
 - [Abuse]: One abusive tenant can get the shared Explee org banned. Research suggests domain verification and manual approval of each customer's first campaign; neither is a v1 requirement yet
 - Phase 2: not for customers before plan 02-02 (saving the budget form while lowered overwrites the chosen budget; sync and form do not yet record the provider budget)
+- [Phase 07]: Migration 0016_answered_at must be applied before the 07-01 code is deployed (and to the .env.local database, 07-03 Task 3)
 
 ### Roadmap Evolution
 
@@ -103,9 +108,9 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-12-21T04:00:07.517Z
-Stopped at: Phase 7 context gathered
-Resume file: .planning/phases/07-reply-and-do-not-contact/07-CONTEXT.md
+Last session: 2026-12-21T05:37:50.639Z
+Stopped at: Completed 07-01-PLAN.md
+Resume file: None
 
 ### Quick Tasks Completed
 
