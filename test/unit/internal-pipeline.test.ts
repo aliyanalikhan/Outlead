@@ -96,6 +96,19 @@ describe("enrichment and discovery helpers", () => {
     expect(extractSiteSnippet("<script>x()</script><p>We make   shoes</p>")).toBe("We make shoes");
   });
 
+  it("keeps only one bare address from a CSV row", () => {
+    const leads = parseCsvLeads(
+      [
+        "email,personal_email",
+        '"a@acme.test; boss@rival.test",',
+        '"two@a.test; b@b.test",ok@acme.test',
+        "Name <boss@rival.test>,",
+        "good@acme.test,",
+      ].join("\n"),
+    );
+    expect(leads.map((l) => l.email)).toEqual(["ok@acme.test", "good@acme.test"]);
+  });
+
   it("parses CSV leads with BOM, quoted multi-line fields, and checks send days", () => {
     const leads = parseCsvLeads("email,first,last,company\nalex@acme.com,Alex,Lee,Acme,CEO\nbadrow");
     expect(leads).toHaveLength(1);
