@@ -15,11 +15,13 @@ export function InternalProfileForm({
   facts,
   avoid,
   meetingLink,
+  postalAddress,
 }: {
   about: string;
   facts: string;
   avoid: string;
   meetingLink: string;
+  postalAddress: string;
 }) {
   const [state, action, pending] = useActionState(saveInternalProfileAction, {});
   return (
@@ -58,6 +60,14 @@ export function InternalProfileForm({
       </Field>
       <Field id="ip-link" label="Booking / meeting link (optional)">
         <Input id="ip-link" name="meetingLink" type="url" defaultValue={meetingLink} placeholder="https://cal.com/your-link" />
+      </Field>
+      <Field id="ip-address" label="Business postal address (shown under every email)">
+        <Input
+          id="ip-address"
+          name="postalAddress"
+          defaultValue={postalAddress}
+          placeholder="Acme Inc, 123 Main St, Austin, TX 78701"
+        />
       </Field>
       <div className="max-w-[220px]">
         <SubmitButton pending={pending} label="Save company profile" busy="Saving…" />
@@ -134,10 +144,16 @@ export function InternalScheduleForm({
   campaignId,
   sendDays,
   dailyLimit,
+  timezone,
+  sendStartHour,
+  sendEndHour,
 }: {
   campaignId: string;
   sendDays: string[];
   dailyLimit: number;
+  timezone: string;
+  sendStartHour: number;
+  sendEndHour: number;
 }) {
   const [state, action, pending] = useActionState(saveInternalScheduleAction, {});
   const active = new Set(sendDays.map((d) => d.toLowerCase()));
@@ -147,7 +163,7 @@ export function InternalScheduleForm({
       <FormAlert message={state.error ?? ""} />
       {state.ok && <FormAlert neutral message={state.ok} />}
       <div>
-        <p className="mb-2 text-sm font-medium">Allowed sending days (UTC)</p>
+        <p className="mb-2 text-sm font-medium">Allowed sending days</p>
         <div className="flex flex-wrap gap-2">
           {DAYS.map(([key, label]) => (
             <label key={key} className="flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm">
@@ -156,6 +172,22 @@ export function InternalScheduleForm({
             </label>
           ))}
         </div>
+      </div>
+      <Field id="is-tz" label="Your leads' time zone">
+        <Input id="is-tz" name="timezone" list="is-tz-list" defaultValue={timezone} placeholder="America/New_York" required />
+        <datalist id="is-tz-list">
+          {Intl.supportedValuesOf("timeZone").map((zone) => (
+            <option key={zone} value={zone} />
+          ))}
+        </datalist>
+      </Field>
+      <div className="flex gap-3">
+        <Field id="is-start" label="Send from (hour, 0-23)">
+          <Input id="is-start" name="sendStartHour" type="number" min={0} max={23} defaultValue={sendStartHour} required />
+        </Field>
+        <Field id="is-end" label="Until (hour, 1-24)">
+          <Input id="is-end" name="sendEndHour" type="number" min={1} max={24} defaultValue={sendEndHour} required />
+        </Field>
       </div>
       <Field id="is-limit" label="Max emails per day for this campaign">
         <Input id="is-limit" name="dailyLimit" type="number" min={0} max={200} defaultValue={dailyLimit} required />

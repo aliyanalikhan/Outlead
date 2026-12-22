@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { PageTitle } from "@/components/app-shell/page-title";
 import { FormAlert } from "@/components/auth/auth-ui";
@@ -5,7 +6,9 @@ import { CampaignPicker } from "@/components/setup/campaign-picker";
 import { CompanyForm } from "@/components/setup/company-form";
 import { LOAD_FAILED, orNull, SetupFallback } from "@/components/setup/fallback";
 import { InternalProfileForm } from "@/components/setup/internal-setup-forms";
+import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
+import { companyProfiles } from "@/db/schema";
 import { getCampaign } from "@/server/gateway";
 import { isInternalProvider } from "@/server/internal/config";
 import { requireUser } from "@/server/session";
@@ -22,7 +25,8 @@ export default async function CompanyProfilePage({ searchParams }: { searchParam
   const accountId = await ensureAccount(user.id);
 
   if (isInternalProvider()) {
-    const profile = await getProfile(accountId);
+    const [row] = await db.select().from(companyProfiles).where(eq(companyProfiles.accountId, accountId));
+    const profile = row ?? { about: "", facts: "", avoid: "", meetingLink: "", postalAddress: "" };
     return (
       <>
         <PageTitle>Company profile</PageTitle>
@@ -30,7 +34,13 @@ export default async function CompanyProfilePage({ searchParams }: { searchParam
           These facts guide AI campaign suggestions and every personalized email sent across your campaigns.
         </p>
         <section aria-label="Company facts" className="max-w-[720px] rounded-[12px] border bg-card p-6">
-          <InternalProfileForm {...profile} />
+          <InternalProfileForm
+            about={profile.about}
+            facts={profile.facts}
+            avoid={profile.avoid}
+            meetingLink={profile.meetingLink}
+            postalAddress={profile.postalAddress}
+          />
         </section>
       </>
     );

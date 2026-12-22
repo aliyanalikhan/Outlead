@@ -9,6 +9,7 @@ import { companyProfiles, internalCampaigns, mailboxes } from "@/db/schema";
 import { runAction, type FormState } from "@/server/outreach/run";
 import { OutreachError } from "@/server/outreach/service";
 import { requireUser } from "@/server/session";
+import { isPublicHostname } from "./enrich";
 import { verifyMailboxImap } from "./inbox-sync";
 import { addMailbox, deleteMailbox, setMailboxStatus } from "./mailboxes";
 import { verifyMailboxSmtp } from "./mailer";
@@ -61,6 +62,9 @@ export async function addMailboxAction(
     imapPort: formData.get("imapPort") || 993,
   });
   if (!parsed.success) return { error: "Enter a valid email address, password/app password, and daily cap (1–100)." };
+  if (!isPublicHostname(parsed.data.smtpHost) || !isPublicHostname(parsed.data.imapHost)) {
+    return { error: "Enter the mail server as a host name, for example smtp.gmail.com." };
+  }
 
   try {
     const added = await addMailbox(accountId, parsed.data);
@@ -212,15 +216,16 @@ export async function saveInternalProfileAction(
   const facts = String(formData.get("facts") ?? "").trim().slice(0, 3000);
   const avoid = String(formData.get("avoid") ?? "").trim().slice(0, 1500);
   const meetingLink = String(formData.get("meetingLink") ?? "").trim().slice(0, 300);
+  const postalAddress = String(formData.get("postalAddress") ?? "").trim().slice(0, 300);
   if (meetingLink && !/^https:\/\//i.test(meetingLink)) {
     return { error: "Meeting link must start with https:// (or leave blank)." };
   }
   await db
     .insert(companyProfiles)
-    .values({ accountId, about, facts, avoid, meetingLink })
+    .values({ accountId, about, facts, avoid, meetingLink, postalAddress })
     .onConflictDoUpdate({
       target: companyProfiles.accountId,
-      set: { about, facts, avoid, meetingLink, updatedAt: new Date() },
+      set: { about, facts, avoid, meetingLink, postalAddress, updatedAt: new Date() },
     });
   revalidatePath("/app/setup/company");
   return { ok: "Company profile saved. AI campaigns and emails now use these details." };
@@ -258,9 +263,24 @@ export async function saveInternalScheduleAction(
     .filter((v) => allowed.includes(v));
   if (sendDays.length === 0) return { error: "Select at least one sending day." };
   const dailyLimit = Math.min(200, Math.max(0, Number(formData.get("dailyLimit") ?? 75)));
+  const timezone = String(formData.get("timezone") ?? "").trim();
+  if (!Intl.supportedValuesOf("timeZone").includes(timezone) && timezone !== "UTC") {
+    return { error: "Pick a time zone from the list, for example America/New_York." };
+  }
+  const sendStartHour = Number(formData.get("sendStartHour"));
+  const sendEndHour = Number(formData.get("sendEndHour"));
+  if (
+    !Number.isInteger(sendStartHour) ||
+    !Number.isInteger(sendEndHour) ||
+    sendStartHour < 0 ||
+    sendEndHour > 24 ||
+    sendStartHour >= sendEndHour
+  ) {
+    return { error: "Sending hours must be whole hours, and the start must come before the end." };
+  }
   await db
     .update(internalCampaigns)
-    .set({ sendDays, dailyLimit, updatedAt: new Date() })
+    .set({ sendDays, dailyLimit, timezone, sendStartHour, sendEndHour, updatedAt: new Date() })
     .where(and(eq(internalCampaigns.id, campaignId), eq(internalCampaigns.accountId, accountId)));
   revalidatePath("/app/setup/schedule");
   return { ok: "Sending schedule saved." };
@@ -287,8 +307,8 @@ export async function launchSuggestedCampaignAction(
       await saveCampaignStep(accountId, campaign.id, {
         stepNumber: 1,
         delayDays: 0,
-        subjectTemplate: subjectTemplate || "Quick question for {{company}}",
-        bodyTemplate: bodyTemplate || "Hi {{first_name}},\n\nNoticed {{company}} and wanted to share a quick idea.\n\nWorth a brief chat?",
+        subjectTemplate: subjectTemplate || "idea for {{company}}",
+        bodyTemplate: bodyTemplate || "Hi {{first_name}},\n\nI work with teams like {{company}} on one specific problem.\n\nWorth a look?",
         useAiPersonalization: true,
       });
     }

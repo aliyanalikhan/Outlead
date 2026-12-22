@@ -315,6 +315,8 @@ export const companyProfiles = pgTable("company_profiles", {
   facts: text("facts").notNull().default(""),
   avoid: text("avoid").notNull().default(""),
   meetingLink: text("meeting_link").notNull().default(""),
+  // Shown under every cold email, as anti-spam laws require.
+  postalAddress: text("postal_address").notNull().default(""),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }).enableRLS();
 
@@ -370,6 +372,10 @@ export const internalCampaigns = pgTable(
     status: text("status").notNull().default("draft"),
     dailyLimit: integer("daily_limit").notNull().default(75),
     sendDays: jsonb("send_days").$type<string[]>().notNull().default(["mon", "tue", "wed", "thu", "fri"]),
+    // Sends only between these hours (start inclusive, end exclusive) in this IANA time zone.
+    timezone: text("timezone").notNull().default("America/New_York"),
+    sendStartHour: smallint("send_start_hour").notNull().default(8),
+    sendEndHour: smallint("send_end_hour").notNull().default(17),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
@@ -377,6 +383,10 @@ export const internalCampaigns = pgTable(
     index("internal_campaigns_account_idx").on(t.accountId),
     check("internal_campaigns_status_chk", sql`${t.status} in ('draft','active','paused','archived')`),
     check("internal_campaigns_daily_limit_chk", sql`${t.dailyLimit} >= 0`),
+    check(
+      "internal_campaigns_send_hours_chk",
+      sql`${t.sendStartHour} between 0 and 23 and ${t.sendEndHour} between 1 and 24 and ${t.sendStartHour} < ${t.sendEndHour}`,
+    ),
   ],
 ).enableRLS();
 

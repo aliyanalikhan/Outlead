@@ -130,7 +130,7 @@ export async function personalizeEmail(input: {
     company: input.companyName || "your team",
     job_title: input.jobTitle || "",
   };
-  const fallbackSubject = renderTemplate(input.subjectTemplate, vars).trim() || `Quick question for ${vars.company}`;
+  const fallbackSubject = renderTemplate(input.subjectTemplate, vars).trim() || `idea for ${vars.company}`;
   const fallbackBody = renderTemplate(input.bodyTemplate, vars).trim();
 
   if (!input.useAi) {
@@ -198,7 +198,8 @@ export function roboticReason(subject: string, body: string): string | null {
 /** Strict rule-based fallback so unsubscribe/OOO/bounce are caught even with no LLM key. */
 export function heuristicClassifyReply(subject: string, bodyText: string): ReplyClassification {
   const text = `${subject}\n${bodyText}`.toLowerCase();
-  if (/\b(unsubscribed?|remove me|stop emailing|take me off|do not contact|opt out)\b/.test(text)) {
+  // A line that is only "stop" is the answer the email footer asks for.
+  if (/\b(unsubscribed?|remove me|stop emailing|take me off|do not contact|opt out)\b/.test(text) || /^\s*stop[.!]?\s*$/m.test(text)) {
     return { tag: "unsubscribe", reason: "Explicit opt-out phrase" };
   }
   if (/(out of office|automatic reply|auto-reply|on vacation|away from (my )?(desk|email))/.test(text)) {

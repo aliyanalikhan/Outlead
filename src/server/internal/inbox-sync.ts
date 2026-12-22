@@ -328,6 +328,8 @@ export async function syncMailboxInbox(mailbox: MailboxRow, now = new Date()): P
   }
 }
 
+const SYNC_BATCH = 5;
+
 /** Polls every mailbox: replies and opt-outs still arrive at a paused or errored account. */
 export async function syncAllInternalInboxes(now = new Date()): Promise<{
   checked: number;
@@ -351,15 +353,20 @@ export async function syncAllInternalInboxes(now = new Date()): Promise<{
   let bounces = 0;
   let failed = 0;
 
-  for (const row of rows) {
-    try {
-      // Before connecting, so a mailbox that fails or hangs still goes to the back of the queue.
-      await db.update(mailboxes).set({ lastSyncedAt: now }).where(eq(mailboxes.id, row.id));
-      const res = await syncMailboxInbox(row, now);
-      synced += res.synced;
-      bounces += res.bounces;
-    } catch {
-      failed++;
+  // A few at a time: one by one, a run reaches only about 10 mailboxes before its time is up.
+  for (let i = 0; i < rows.length; i += SYNC_BATCH) {
+    const results = await Promise.allSettled(
+      rows.slice(i, i + SYNC_BATCH).map(async (row) => {
+        // Before connecting, so a mailbox that fails or hangs still goes to the back of the queue.
+        await db.update(mailboxes).set({ lastSyncedAt: now }).where(eq(mailboxes.id, row.id));
+        return syncMailboxInbox(row, now);
+      }),
+    );
+    for (const r of results) {
+      if (r.status === "fulfilled") {
+        synced += r.value.synced;
+        bounces += r.value.bounces;
+      } else failed++;
     }
   }
   return { checked: rows.length, synced, bounces, failed };

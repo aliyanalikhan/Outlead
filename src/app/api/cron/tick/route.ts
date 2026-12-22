@@ -41,7 +41,7 @@ export async function GET(request: Request) {
       console.error("Internal inbox sync failed:", error instanceof Error ? error.message : error);
       failed.push("inbox_sync");
     });
-    await within(started + 45_000, runInternalSendTick()).catch((error) => {
+    await within(started + 45_000, runInternalSendTick(new Date(), 20, started + 30_000)).catch((error) => {
       console.error("Internal send tick failed:", error instanceof Error ? error.message : error);
       failed.push("internal_send");
     });

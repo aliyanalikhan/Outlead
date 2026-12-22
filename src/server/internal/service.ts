@@ -27,6 +27,7 @@ import {
   isOneAddress,
   normalizeDomain,
   verifyWithHunter,
+  isPublicHostname,
 } from "./enrich";
 import { getInternalCampaignCounts } from "./scheduler";
 
@@ -52,25 +53,25 @@ export async function createInternalCampaign(
       campaignId: campaign.id,
       stepNumber: 1,
       delayDays: 0,
-      subjectTemplate: "Quick question for {{company}}",
-      bodyTemplate: "Hi {{first_name}},\n\nNoticed {{company}} and wanted to reach out with a quick idea.\n\nWorth a brief chat?",
+      subjectTemplate: "idea for {{company}}",
+      bodyTemplate: "Hi {{first_name}},\n\nI work with teams like {{company}} on one specific problem. Happy to send a 2-line summary of how it works.\n\nWorth a look?",
       useAiPersonalization: true,
     },
     {
       campaignId: campaign.id,
       stepNumber: 2,
       delayDays: 3,
-      subjectTemplate: "Quick question for {{company}}",
-      bodyTemplate: "Hi {{first_name}}, just bumping this in case it got buried. Happy to share a 2-line summary if helpful.",
+      subjectTemplate: "idea for {{company}}",
+      bodyTemplate: "Hi {{first_name}}, bumping this in case it got buried. Want the 2-line version?",
       useAiPersonalization: true,
     },
     {
       campaignId: campaign.id,
       stepNumber: 3,
       delayDays: 7,
-      subjectTemplate: "Quick question for {{company}}",
-      bodyTemplate: "Hi {{first_name}}, last note from me—let me know if timing is better later. Otherwise I won't follow up again.",
-      useAiPersonalization: false,
+      subjectTemplate: "idea for {{company}}",
+      bodyTemplate: "Hi {{first_name}}, I'll stop here. If the timing is better later, just reply and I'll pick it up.",
+      useAiPersonalization: true,
     },
   ]);
 
@@ -326,7 +327,7 @@ export async function suggestCampaignsFromBusiness(input: {
 }): Promise<{ summary: string; suggestions: SuggestedCampaign[] }> {
   let siteSnippet = "";
   const domain = input.website ? normalizeDomain(input.website) : null;
-  if (domain) {
+  if (domain && isPublicHostname(domain)) {
     try {
       const res = await fetch(`https://${domain}`, {
         headers: { "User-Agent": "Mozilla/5.0 (compatible; OutleadBot/1.0)" },

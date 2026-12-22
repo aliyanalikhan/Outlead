@@ -15,7 +15,7 @@ import {
 } from "@/server/internal/enrich";
 import { extractBouncedEmail, extractPlainText, isBounceMessage, stripQuoted } from "@/server/internal/inbox-sync";
 import { effectiveDailyCap } from "@/server/internal/mailboxes";
-import { isSendDay } from "@/server/internal/scheduler";
+import { inSendWindow, isSendDay, replySubject, withFooter } from "@/server/internal/scheduler";
 
 beforeEach(() => {
   process.env.MAILBOX_ENC_KEY = randomBytes(32).toString("hex");
@@ -200,6 +200,27 @@ describe("enrichment and discovery helpers", () => {
     // 2026-12-21 is a Monday (UTC)
     expect(isSendDay(["mon", "tue"], new Date("2026-12-21T10:00:00Z"))).toBe(true);
     expect(isSendDay(["wed"], new Date("2026-12-21T10:00:00Z"))).toBe(false);
+  });
+
+  it("sends only in working hours of the campaign's own time zone", () => {
+    const campaign = { sendDays: ["mon"], timezone: "America/New_York", sendStartHour: 8, sendEndHour: 17 };
+    // 15:00 UTC Monday is 10:00 in New York; 03:00 UTC Monday is still Sunday 22:00 there.
+    expect(inSendWindow(campaign, new Date("2026-12-21T15:00:00Z"))).toBe(true);
+    expect(inSendWindow(campaign, new Date("2026-12-21T03:00:00Z"))).toBe(false);
+    expect(inSendWindow(campaign, new Date("2026-12-21T22:00:00Z"))).toBe(false);
+    expect(inSendWindow({ ...campaign, timezone: "Not/AZone", sendStartHour: 0, sendEndHour: 24 }, new Date("2026-12-21T03:00:00Z"))).toBe(true);
+  });
+
+  it("keeps the thread subject and always adds the opt-out footer", () => {
+    expect(replySubject("video ads")).toBe("Re: video ads");
+    expect(replySubject("RE: video ads")).toBe("RE: video ads");
+    expect(withFooter("Hi", "Acme, 1 Main St")).toBe('Hi\n\n--\nAcme, 1 Main St\nNot relevant? Reply "stop" and I won\'t email you again.');
+    expect(withFooter("Hi", "")).toBe('Hi\n\n--\nNot relevant? Reply "stop" and I won\'t email you again.');
+  });
+
+  it("treats a reply of just 'stop' as an opt-out, but not the word inside a sentence", () => {
+    expect(heuristicClassifyReply("Re: idea", "Stop.").tag).toBe("unsubscribe");
+    expect(heuristicClassifyReply("Re: idea", "We never stop growing, send pricing").tag).not.toBe("unsubscribe");
   });
 });
 

@@ -26,7 +26,7 @@ export async function seedMailbox(accountId: string, values: Partial<typeof mail
 export async function seedCampaign(accountId: string, delays = [0, 3]) {
   const [campaign] = await db
     .insert(internalCampaigns)
-    .values({ accountId, name: "Test", status: "active", sendDays: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] })
+    .values({ accountId, name: "Test", status: "active", sendDays: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"], sendStartHour: 0, sendEndHour: 24 })
     .returning();
   await db.insert(campaignSteps).values(
     delays.map((delayDays, i) => ({

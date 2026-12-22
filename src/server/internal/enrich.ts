@@ -94,13 +94,16 @@ async function fetchHtml(url: string): Promise<string | null> {
   }
 }
 
+/** A plain name with a letter TLD: no IP address, no "localhost", no port. Users type these hosts in. */
+export const isPublicHostname = (host: string) => /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host);
+
 const FREE_MAIL = /^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|aol|proton|protonmail)\./;
 
 /** Text from the lead's company website, for writing their email. Empty when there is nothing to read. */
 export async function researchCompany(companyDomain: string | null, email: string): Promise<string> {
   const domain = normalizeDomain(companyDomain || email.split("@")[1] || "");
   // The domain can come from a CSV, so only a plain public hostname is fetched.
-  if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain) || FREE_MAIL.test(domain)) return "";
+  if (!domain || !isPublicHostname(domain) || FREE_MAIL.test(domain)) return "";
   const pages = await Promise.all(["/", "/about"].map((path) => fetchHtml(`https://${domain}${path}`)));
   return pages
     .map((html) => (html ? extractSiteSnippet(html, 2000) : ""))

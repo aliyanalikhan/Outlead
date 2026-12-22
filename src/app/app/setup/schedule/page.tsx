@@ -54,6 +54,9 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
               campaignId={active.id}
               sendDays={active.sendDays}
               dailyLimit={active.dailyLimit}
+              timezone={active.timezone}
+              sendStartHour={active.sendStartHour}
+              sendEndHour={active.sendEndHour}
             />
           </section>
         )}
