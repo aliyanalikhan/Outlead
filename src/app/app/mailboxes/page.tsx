@@ -4,6 +4,7 @@ import {
   AddMailboxForm,
   CreateInternalCampaignForm,
   InternalLeadForms,
+  MailboxCapForm,
   TestMailboxButton,
 } from "@/components/mailboxes/mailbox-controls";
 import { Badge } from "@/components/ui/badge";
@@ -82,6 +83,7 @@ export default async function MailboxesPage() {
                       {m.lastError && <p className="text-xs text-destructive">{m.lastError}</p>}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      <MailboxCapForm mailboxId={m.id} dailyCap={m.dailyCap} />
                       <TestMailboxButton mailboxId={m.id} />
                       <form action={toggleMailboxAction}>
                         <input type="hidden" name="mailboxId" value={m.id} />

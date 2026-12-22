@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
-import { accounts, campaignLeads, suppressionEntries } from "@/db/schema";
-import { blockEntriesAction, removeBlockedAction } from "@/server/internal/actions";
+import { accounts, campaignLeads, mailboxes, suppressionEntries } from "@/db/schema";
+import { blockEntriesAction, removeBlockedAction, setMailboxCapAction } from "@/server/internal/actions";
 import { sendViaMailbox } from "@/server/internal/mailer";
 import { runInternalSendTick } from "@/server/internal/scheduler";
 import { addInternalSuppression, blockEntries, listBlocked, removeBlocked } from "@/server/internal/suppression";
@@ -149,5 +149,29 @@ describe("actions", () => {
     });
     const [entry] = await rows();
     expect(await removeBlockedAction({}, form({ id: entry.id }))).toEqual({});
+  });
+});
+
+describe("setMailboxCapAction", () => {
+  const capOf = async (id: string) => (await db.select().from(mailboxes).where(eq(mailboxes.id, id)))[0].dailyCap;
+
+  it("changes the cap of the user's own mailbox, within 1 to 100", async () => {
+    const mailbox = await seedMailbox(accountId);
+
+    expect(await setMailboxCapAction({}, form({ mailboxId: mailbox.id, dailyCap: "40" }))).toEqual({ ok: "Saved." });
+    expect(await capOf(mailbox.id)).toBe(40);
+
+    expect(await setMailboxCapAction({}, form({ mailboxId: mailbox.id, dailyCap: "101" }))).toHaveProperty("error");
+    expect(await setMailboxCapAction({}, form({ mailboxId: mailbox.id, dailyCap: "2.5" }))).toHaveProperty("error");
+    expect(await capOf(mailbox.id)).toBe(40);
+  });
+
+  it("never changes another account's mailbox", async () => {
+    const other = await seedMailbox(await seedAccount());
+
+    expect(await setMailboxCapAction({}, form({ mailboxId: other.id, dailyCap: "90" }))).toEqual({
+      error: "Mailbox not found.",
+    });
+    expect(await capOf(other.id)).toBe(25);
   });
 });

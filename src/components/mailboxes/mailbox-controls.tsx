@@ -9,6 +9,7 @@ import {
   discoverLeadsAction,
   importInternalCsvAction,
   importInternalDatasetAction,
+  setMailboxCapAction,
   testMailboxAction,
 } from "@/server/internal/actions";
 
@@ -55,6 +56,31 @@ export function AddMailboxForm() {
       <div className="max-w-[220px]">
         <SubmitButton pending={pending} label="Add sending account" busy="Saving…" />
       </div>
+    </form>
+  );
+}
+
+export function MailboxCapForm({ mailboxId, dailyCap }: { mailboxId: string; dailyCap: number }) {
+  const [state, action, pending] = useActionState(setMailboxCapAction, {});
+  return (
+    <form action={action} className="flex items-center gap-2">
+      <input type="hidden" name="mailboxId" value={mailboxId} />
+      <label htmlFor={`cap-${mailboxId}`} className="text-xs text-muted-foreground">
+        Max/day
+      </label>
+      <Input
+        id={`cap-${mailboxId}`}
+        name="dailyCap"
+        type="number"
+        min={1}
+        max={100}
+        defaultValue={dailyCap}
+        required
+        className="h-8 w-20"
+      />
+      <SubmitButton pending={pending} label="Save" busy="Saving…" />
+      {state.error && <span className="text-xs text-destructive">{state.error}</span>}
+      {state.ok && <span className="text-xs text-emerald-700">{state.ok}</span>}
     </form>
   );
 }

@@ -107,6 +107,26 @@ export async function toggleMailboxAction(formData: FormData) {
   revalidatePath("/app/mailboxes");
 }
 
+export async function setMailboxCapAction(
+  _prev: InternalActionState,
+  formData: FormData,
+): Promise<InternalActionState> {
+  const user = await requireUser();
+  const accountId = await ensureAccount(user.id);
+  const mailboxId = String(formData.get("mailboxId") ?? "");
+  const dailyCap = Number(formData.get("dailyCap"));
+  // Same range as the database check.
+  if (!Number.isInteger(dailyCap) || dailyCap < 1 || dailyCap > 100) return { error: "Enter a whole number from 1 to 100." };
+  const updated = await db
+    .update(mailboxes)
+    .set({ dailyCap })
+    .where(and(eq(mailboxes.id, mailboxId), eq(mailboxes.accountId, accountId)))
+    .returning({ id: mailboxes.id });
+  if (updated.length === 0) return { error: "Mailbox not found." };
+  revalidatePath("/app/mailboxes");
+  return { ok: "Saved." };
+}
+
 export async function removeMailboxAction(formData: FormData) {
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
