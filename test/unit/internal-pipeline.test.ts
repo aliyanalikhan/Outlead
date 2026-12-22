@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { heuristicClassifyReply, personalizeEmail, renderTemplate } from "@/server/internal/ai";
+import { heuristicClassifyReply, personalizeEmail, renderTemplate, roboticReason } from "@/server/internal/ai";
 import { decryptSecret, encryptSecret } from "@/server/internal/crypto";
 import { parseCsvLeads } from "@/server/internal/discover";
 import {
@@ -210,6 +210,30 @@ describe("personalizeEmail with AI on", () => {
     for (const key of ["GROQ_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"]) vi.stubEnv(key, "");
     expect(await personalizeEmail(input)).toBeNull();
     vi.unstubAllEnvs();
+  });
+
+  it("retries once when the first draft sounds robotic, then sends the clean one", async () => {
+    vi.stubEnv("GROQ_API_KEY", "k");
+    const draft = (subject: string, body: string) =>
+      new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ subject, body }) } }] }));
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(draft("quick question for Acme", "I saw Acme and want to leverage your team."))
+      .mockResolvedValueOnce(draft("acme onboarding", "Your docs say setup takes a week. We cut it to a day. Worth a look?"));
+    expect(await personalizeEmail(input)).toEqual({
+      subject: "acme onboarding",
+      body: "Your docs say setup takes a week. We cut it to a day. Worth a look?",
+    });
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  it("flags robotic phrasing and long drafts", () => {
+    expect(roboticReason("hi", "I noticed your site")).toMatch(/noticed/);
+    expect(roboticReason("Quick question for X", "ok")).toMatch(/Quick question/);
+    expect(roboticReason("hi", "word ".repeat(120))).toMatch(/words/);
+    expect(roboticReason("acme onboarding", "Setup takes a week. We cut it to a day. Worth a look?")).toBeNull();
   });
 
   it("never fetches a free-mail or non-public host", async () => {

@@ -163,17 +163,36 @@ export async function personalizeEmail(input: {
     .filter(Boolean)
     .join("\n");
 
-  const raw = await generateText(prompt, true);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as { subject?: string; body?: string };
-    const subject = parsed.subject?.trim();
-    const body = parsed.body?.trim();
-    if (!subject || !body || /\{\{|\[(your|first|last|company|name)\b/i.test(`${subject} ${body}`)) return null;
-    return { subject, body };
-  } catch {
-    return null;
+  let feedback = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const raw = await generateText(prompt + feedback, true);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as { subject?: string; body?: string };
+      const subject = parsed.subject?.trim();
+      const body = parsed.body?.trim();
+      if (!subject || !body || /\{\{|\[(your|first|last|company|name)\b/i.test(`${subject} ${body}`)) return null;
+      const problem = roboticReason(subject, body);
+      if (!problem) return { subject, body };
+      feedback = `\nYour previous draft was rejected: ${problem}. Rewrite it fixing that.`;
+    } catch {
+      return null;
+    }
   }
+  return null;
+}
+
+const ROBOTIC =
+  /\b(leverag\w*|streamlin\w*|seamless\w*|elevate|unlock\w*|cutting[- ]edge|game[- ]changer|tailored|synergy|reach out|touch base|hope this (email )?finds you|in today'?s|i'?d love to|brief (call|chat)|quick (call|chat))\b|\bi (saw|came across|noticed)\b/i;
+
+/** Returns why a draft still sounds machine-written, or null when it passes. */
+export function roboticReason(subject: string, body: string): string | null {
+  const hit = ROBOTIC.exec(`${subject}\n${body}`);
+  if (hit) return `it uses the banned phrase "${hit[0]}"`;
+  if (/^quick question/i.test(subject)) return 'the subject starts with "Quick question"';
+  const words = body.split(/\s+/).length;
+  if (words > 110) return `it is ${words} words, the limit is 90`;
+  return null;
 }
 
 /** Strict rule-based fallback so unsubscribe/OOO/bounce are caught even with no LLM key. */
