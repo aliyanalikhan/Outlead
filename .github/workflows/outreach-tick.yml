@@ -1,15 +1,35 @@
 name: Outreach Tick (5 min)
 
+# GitHub fires this schedule only every few hours, so each run stays up and ticks every 5 minutes itself.
+# shortcut: a start later than 6 hours leaves a gap, and this relies on free minutes (public repo).
+# Use a real 1-minute cron (Vercel Pro) before that changes.
 on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
 
+# One loop at a time; a new start waits and takes over when the running one ends.
+concurrency:
+  group: outreach-tick
+
 jobs:
   tick:
     runs-on: ubuntu-latest
+    timeout-minutes: 355
     steps:
-      - name: Trigger Outlead cron tick
+      - name: Trigger Outlead cron tick every 5 minutes
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ secrets.OUTLEAD_APP_URL }}
         run: |
-          curl -fsS -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.OUTLEAD_APP_URL }}/api/cron/tick"
+          ok=0
+          while [ $SECONDS -lt 20700 ]; do
+            if curl -fsS --max-time 90 -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/tick"; then
+              ok=1
+            else
+              echo "::warning::tick failed"
+            fi
+            echo
+            sleep 300
+          done
+          [ $ok = 1 ]
