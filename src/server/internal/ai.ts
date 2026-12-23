@@ -38,7 +38,7 @@ async function callOpenAiCompat(
 }
 
 async function callGemini(apiKey: string, prompt: string, jsonMode = false): Promise<string> {
-  const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.6-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url, {
     method: "POST",
@@ -73,7 +73,7 @@ export async function generateText(prompt: string, jsonMode = false): Promise<st
       callOpenAiCompat(
         "https://api.groq.com/openai/v1/chat/completions",
         process.env.GROQ_API_KEY!,
-        process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+        process.env.GROQ_MODEL || "openai/gpt-oss-120b",
         prompt,
         jsonMode,
       ),
