@@ -90,7 +90,7 @@ export function AppSidebar({
       </SidebarContent>
       <SidebarFooter className="gap-3 p-3">
         <div className="rounded-lg border bg-card p-3">
-          <p className="font-mono text-xs tabular-nums">{`Credit: ${creditLabel}`}</p>
+          <p className="font-mono text-xs tabular-nums">{creditLabel}</p>
           {reservedLabel && (
             <p className="mt-1 font-mono text-xs text-muted-foreground tabular-nums">{`Reserved: ${reservedLabel}`}</p>
           )}

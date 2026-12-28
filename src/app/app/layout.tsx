@@ -6,6 +6,8 @@ import { TopBar } from "@/components/app-shell/top-bar";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { db } from "@/db";
+import { isInternalProvider } from "@/server/internal/config";
+import { monthlyBill } from "@/server/internal/usage";
 import { ensureAccount } from "@/db/ensure-account";
 import { accounts, expleeProjects, wallets } from "@/db/schema";
 import { listCampaigns } from "@/server/gateway";
@@ -27,10 +29,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .limit(1),
   ]);
   const availableMicros = Math.max(0, (wallet?.balanceMicros ?? 0) - (wallet?.heldMicros ?? 0));
-  const creditLabel = usd.format(availableMicros / 1_000_000);
-  const reservedLabel = wallet?.heldMicros ? usd.format(wallet.heldMicros / 1_000_000) : undefined;
+  // Own engine: billed monthly per email sent, so there is no prepaid balance to show.
+  const postpaid = isInternalProvider();
+  const creditLabel = postpaid
+    ? `This month: ${usd.format((await monthlyBill(accountId)).micros / 1_000_000)}`
+    : `Credit: ${usd.format(availableMicros / 1_000_000)}`;
+  const reservedLabel = !postpaid && wallet?.heldMicros ? usd.format(wallet.heldMicros / 1_000_000) : undefined;
   // Cosmetic only: each feature page and the gateway still enforce credit and tenant checks.
-  const unlocked = availableMicros > 0 || Boolean(project);
+  const unlocked = postpaid || availableMicros > 0 || Boolean(project);
   // Only a shortcut list in the sidebar: any failed read just leaves it out.
   const campaigns =
     project?.status === "ready"

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { toggleAccountStatusAction } from "@/server/admin/actions";
 import { requireOwner } from "@/server/admin/auth";
 import { getAdminOverview } from "@/server/admin/service";
+import { monthlyBill } from "@/server/internal/usage";
 
 export const metadata: Metadata = { title: "Admin" };
 
@@ -17,6 +18,14 @@ const unit = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`;
 export default async function AdminPage() {
   await requireOwner();
   const data = await getAdminOverview();
+  // What to invoice: this month and last month of each customer.
+  const bills = new Map(
+    await Promise.all(
+      data.customers.map(
+        async (c) => [c.accountId, await Promise.all([monthlyBill(c.accountId), monthlyBill(c.accountId, 1)])] as const,
+      ),
+    ),
+  );
   // Rows come newest first, so the first one already in effect is the current price of its action.
   const now = new Date();
   const current = new Map<string, (typeof data.prices)[number]>();
@@ -50,6 +59,10 @@ export default async function AdminPage() {
                 <p className="text-xs text-muted-foreground">
                   Balance {money(c.balanceMicros)} · Held {money(c.heldMicros)} · Debt {money(c.debtMicros)} ·
                   Margin {money(c.marginMicros)}
+                </p>
+                <p className="text-xs font-medium">
+                  Bill: this month {money(bills.get(c.accountId)![0].micros)} · last month{" "}
+                  {money(bills.get(c.accountId)![1].micros)}
                 </p>
               </div>
               <form action={toggleAccountStatusAction}>

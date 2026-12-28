@@ -1,7 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { db, pool } from "@/db";
-import { InsufficientCredits } from "@/server/billing/charge";
+import { db } from "@/db";
 import { campaignLeads, mailboxes, outreachMessages, suppressionEntries } from "@/db/schema";
 import { personalizeEmail } from "@/server/internal/ai";
 import { encryptSecret } from "@/server/internal/crypto";
@@ -10,6 +9,7 @@ import { sendViaMailbox } from "@/server/internal/mailer";
 import { setMailboxStatus } from "@/server/internal/mailboxes";
 import { sendInternalReply } from "@/server/internal/reply";
 import { runInternalSendTick } from "@/server/internal/scheduler";
+import { monthlyBill } from "@/server/internal/usage";
 import { addInternalSuppression, suppressionHits } from "@/server/internal/suppression";
 import { truncateAll } from "../setup/db";
 import { seedAccount, seedCampaign, seedLead, seedMailbox, seedMessage } from "../setup/internal";
@@ -116,12 +116,14 @@ const reload = async (id: string) => (await db.select().from(campaignLeads).wher
 const box = async (id: string) => (await db.select().from(mailboxes).where(eq(mailboxes.id, id)))[0];
 const messagesOf = (leadId: string) => db.select().from(outreachMessages).where(eq(outreachMessages.leadId, leadId));
 
-it("sends nothing and refuses replies for an account with no credit", async () => {
+it("bills each email sent this month at $0.02, without any credit", async () => {
   const mailbox = await mailboxFor();
-  const lead = await dueFollowUp(mailbox);
-  await pool.query("update wallets set balance_micros = 0 where account_id = $1", [accountId]);
-  expect(await runInternalSendTick()).toEqual({ sent: 0, skipped: 0, errors: 0 });
-  await expect(sendInternalReply(accountId, lead.id, "Hi")).rejects.toBeInstanceOf(InsufficientCredits);
+  await dueFollowUp(mailbox);
+  const before = (await monthlyBill(accountId)).sent;
+  expect(await runInternalSendTick()).toMatchObject({ sent: 1 });
+  const bill = await monthlyBill(accountId);
+  expect(bill.sent).toBe(before + 1);
+  expect(bill.micros).toBe(bill.sent * 20_000);
 });
 
 describe("scheduler", () => {

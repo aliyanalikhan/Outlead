@@ -10,6 +10,8 @@ import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
 import { accounts, wallets } from "@/db/schema";
 import { billingFor } from "@/server/billing/access";
+import { isInternalProvider } from "@/server/internal/config";
+import { EMAIL_PRICE_MICROS, monthlyBill } from "@/server/internal/usage";
 import { openBillingPortal } from "@/server/billing/portal-action";
 import { paddleConfig } from "@/server/paddle-config";
 import { requireUser } from "@/server/session";
@@ -25,6 +27,30 @@ export default async function BillingPage({
 }) {
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+  if (isInternalProvider()) {
+    const bills = await Promise.all([monthlyBill(accountId), monthlyBill(accountId, 1)]);
+    return (
+      <>
+        <PageTitle>Billing</PageTitle>
+        <div className="flex flex-col gap-4 rounded-[12px] border bg-card p-6">
+          <p className="text-sm text-muted-foreground">
+            {usd.format(EMAIL_PRICE_MICROS / 1_000_000)} per email sent. No upfront payment. Lead search, AI campaigns,
+            inbox and analytics are included. One bill at the end of each month.
+          </p>
+          {bills.map((bill, i) => (
+            <div key={bill.from.toISOString()}>
+              <p className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+                {i === 0 ? "This month so far" : "Last month"} ·{" "}
+                {bill.from.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}
+              </p>
+              <p className="text-2xl leading-[30px] font-semibold">{usd.format(bill.micros / 1_000_000)}</p>
+              <p className="text-sm text-muted-foreground">{bill.sent} emails sent</p>
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
   const [wallet] = await db.select().from(wallets).where(eq(wallets.accountId, accountId));
   const [account] = await db
     .select({ status: accounts.status })

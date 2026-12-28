@@ -22,7 +22,7 @@ export function MobileTopBar({ creditLabel, reservedLabel }: { creditLabel?: str
       {creditLabel && (
         <div className="ml-auto flex items-center gap-2 pr-2">
           <div className="text-right font-mono tabular-nums">
-            <p className="text-sm">{`Credit: ${creditLabel}`}</p>
+            <p className="text-sm">{creditLabel}</p>
             {reservedLabel && <p className="text-xs text-muted-foreground">{`Reserved: ${reservedLabel}`}</p>}
           </div>
           <Link href="/app/billing" className="text-sm font-semibold text-primary underline-offset-4 hover:underline">

@@ -11,9 +11,7 @@ export async function seedAccount() {
     `insert into "user" (id, name, email, company, terms_version) values ($1, 'U', $2, 'C', 'v')`,
     [userId, `${userId}@example.test`],
   );
-  const accountId = await ensureAccount(userId);
-  await pool.query("update wallets set balance_micros = 1000000 where account_id = $1", [accountId]);
-  return accountId;
+  return ensureAccount(userId);
 }
 
 export async function seedMailbox(accountId: string, values: Partial<typeof mailboxes.$inferInsert> = {}) {
