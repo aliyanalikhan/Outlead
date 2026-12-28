@@ -143,3 +143,4 @@ Resume file: None
 | 2026-12-08 | New campaign button and form | quick/20261208-new-campaign |
 | 2026-12-08 | Provider minimum daily budget | quick/20261208-min-budget |
 | 2026-12-08 | Reserved credit shown under Credit | quick/20261208-reserved-credit |
+| 2026-12-29 | Accounts with no credit are blocked | quick/20261229-credit-block |

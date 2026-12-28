@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { db } from "@/db";
+import { db, pool } from "@/db";
+import { InsufficientCredits } from "@/server/billing/charge";
 import { campaignLeads, mailboxes, outreachMessages, suppressionEntries } from "@/db/schema";
 import { personalizeEmail } from "@/server/internal/ai";
 import { encryptSecret } from "@/server/internal/crypto";
@@ -114,6 +115,14 @@ function incoming(uid: number, from: string, body: string, inReplyTo?: string): 
 const reload = async (id: string) => (await db.select().from(campaignLeads).where(eq(campaignLeads.id, id)))[0];
 const box = async (id: string) => (await db.select().from(mailboxes).where(eq(mailboxes.id, id)))[0];
 const messagesOf = (leadId: string) => db.select().from(outreachMessages).where(eq(outreachMessages.leadId, leadId));
+
+it("sends nothing and refuses replies for an account with no credit", async () => {
+  const mailbox = await mailboxFor();
+  const lead = await dueFollowUp(mailbox);
+  await pool.query("update wallets set balance_micros = 0 where account_id = $1", [accountId]);
+  expect(await runInternalSendTick()).toEqual({ sent: 0, skipped: 0, errors: 0 });
+  await expect(sendInternalReply(accountId, lead.id, "Hi")).rejects.toBeInstanceOf(InsufficientCredits);
+});
 
 describe("scheduler", () => {
   it("stores the alias as sender and the login address beside it", async () => {

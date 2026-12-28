@@ -1,15 +1,9 @@
 import "server-only";
 import { and, asc, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import {
-  accounts,
-  campaignLeads,
-  campaignSteps,
-  companyProfiles,
-  internalCampaigns,
-  outreachMessages,
-} from "@/db/schema";
+import { accounts, campaignLeads, campaignSteps, companyProfiles, internalCampaigns, outreachMessages, wallets } from "@/db/schema";
 import { personalizeEmail } from "./ai";
+import { walletHasCredit } from "./credit";
 import { isOneAddress, researchCompany } from "./enrich";
 import {
   CONNECTION_FAILED,
@@ -108,7 +102,8 @@ async function sendDue(now: Date, maxSends: number, deadline: number) {
     .select({ campaign: internalCampaigns })
     .from(internalCampaigns)
     .innerJoin(accounts, eq(accounts.id, internalCampaigns.accountId))
-    .where(and(eq(internalCampaigns.status, "active"), eq(accounts.status, "active")))
+    .innerJoin(wallets, eq(wallets.accountId, accounts.id))
+    .where(and(eq(internalCampaigns.status, "active"), eq(accounts.status, "active"), walletHasCredit))
     .orderBy(sql`random()`);
 
   for (const { campaign } of campaigns) {

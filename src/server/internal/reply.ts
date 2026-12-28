@@ -3,7 +3,9 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { accounts, campaignLeads, mailboxes, outreachMessages } from "@/db/schema";
+import { InsufficientCredits } from "@/server/billing/charge";
 import { AccountSuspended } from "@/server/billing/rebalance";
+import { hasCredit } from "./credit";
 import { OutreachError } from "@/server/outreach/service";
 import { isOneAddress } from "./enrich";
 import { markMailboxSent, sendingAddress, type MailboxRow } from "./mailboxes";
@@ -68,6 +70,7 @@ export async function getReplyState(accountId: string, lead: Lead, messages: Mes
 export async function sendInternalReply(accountId: string, leadId: string, body: string, now = new Date()) {
   const [account] = await db.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, accountId));
   if (account?.status !== "active") throw new AccountSuspended();
+  if (!(await hasCredit(accountId))) throw new InsufficientCredits();
 
   const text = body.replace(/\r\n/g, "\n").trim();
   if (!text) throw new OutreachError("Write a message first.");
