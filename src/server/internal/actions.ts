@@ -2,6 +2,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { ensureAccount } from "@/db/ensure-account";
@@ -9,6 +10,7 @@ import { companyProfiles, internalCampaigns, mailboxes } from "@/db/schema";
 import { runAction, type FormState } from "@/server/outreach/run";
 import { OutreachError } from "@/server/outreach/service";
 import { requireUser } from "@/server/session";
+import { hasCredit, NO_CREDIT } from "./credit";
 import { isPublicHostname } from "./enrich";
 import { verifyMailboxImap } from "./inbox-sync";
 import { addMailbox, deleteMailbox, setMailboxStatus } from "./mailboxes";
@@ -161,6 +163,7 @@ export async function setInternalCampaignStatusAction(formData: FormData) {
   const campaignId = String(formData.get("campaignId") ?? "");
   const raw = String(formData.get("status") ?? "paused");
   const status = raw === "active" || raw === "archived" || raw === "draft" ? raw : "paused";
+  if (status === "active" && !(await hasCredit(accountId))) redirect("/app/billing");
   await setInternalCampaignStatus(accountId, campaignId, status);
   revalidatePath("/app/mailboxes");
 }
@@ -213,6 +216,7 @@ export async function suggestCampaignsAction(
 ): Promise<SuggestActionState> {
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+  if (!(await hasCredit(accountId))) return { error: NO_CREDIT };
   const website = String(formData.get("website") ?? "").trim();
   const details = String(formData.get("details") ?? "").trim();
   if (!website && !details) {
@@ -312,6 +316,7 @@ export async function launchSuggestedCampaignAction(
 ): Promise<LaunchWizardState> {
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+  if (!(await hasCredit(accountId))) return { error: NO_CREDIT };
   const name = String(formData.get("name") ?? "").trim();
   const offer = String(formData.get("offer") ?? "").trim();
   const instructions = String(formData.get("instructions") ?? "").trim();
@@ -356,6 +361,7 @@ export async function importInternalCsvAction(
 ): Promise<InternalActionState> {
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+  if (!(await hasCredit(accountId))) return { error: NO_CREDIT };
   const campaignId = String(formData.get("campaignId") ?? "");
   const file = formData.get("csvFile");
   let csv = String(formData.get("csv") ?? "");
@@ -380,6 +386,7 @@ export async function importInternalDatasetAction(
 ): Promise<InternalActionState> {
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+  if (!(await hasCredit(accountId))) return { error: NO_CREDIT };
   const campaignId = String(formData.get("campaignId") ?? "");
   const datasetId = String(formData.get("datasetId") ?? "").trim();
   const limit = Math.min(10_000, Math.max(1, Number(formData.get("limit") ?? 5000)));
@@ -400,6 +407,7 @@ export async function discoverLeadsAction(
 ): Promise<InternalActionState> {
   const user = await requireUser();
   const accountId = await ensureAccount(user.id);
+  if (!(await hasCredit(accountId))) return { error: NO_CREDIT };
   const campaignId = String(formData.get("campaignId") ?? "");
   const mode = String(formData.get("provider") ?? "all");
   const query = String(formData.get("query") ?? "").trim();

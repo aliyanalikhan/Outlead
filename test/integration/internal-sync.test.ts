@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { db } from "@/db";
+import { db, pool } from "@/db";
+import { InsufficientCredits } from "@/server/billing/charge";
 import { campaignLeads, mailboxes, outreachMessages, suppressionEntries } from "@/db/schema";
 import { personalizeEmail } from "@/server/internal/ai";
 import { encryptSecret } from "@/server/internal/crypto";
@@ -116,7 +117,15 @@ const reload = async (id: string) => (await db.select().from(campaignLeads).wher
 const box = async (id: string) => (await db.select().from(mailboxes).where(eq(mailboxes.id, id)))[0];
 const messagesOf = (leadId: string) => db.select().from(outreachMessages).where(eq(outreachMessages.leadId, leadId));
 
-it("bills each email sent this month at $0.02, without any credit", async () => {
+it("sends nothing and refuses replies for an account with no credit", async () => {
+  const mailbox = await mailboxFor();
+  const lead = await dueFollowUp(mailbox);
+  await pool.query("update wallets set balance_micros = 0 where account_id = $1", [accountId]);
+  expect(await runInternalSendTick()).toEqual({ sent: 0, skipped: 0, errors: 0 });
+  await expect(sendInternalReply(accountId, lead.id, "Hi")).rejects.toBeInstanceOf(InsufficientCredits);
+});
+
+it("bills each email sent this month at $0.02, of an account with credit", async () => {
   const mailbox = await mailboxFor();
   await dueFollowUp(mailbox);
   const before = (await monthlyBill(accountId)).sent;

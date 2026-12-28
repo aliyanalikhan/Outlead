@@ -34,7 +34,7 @@ export default async function BillingPage({
         <PageTitle>Billing</PageTitle>
         <div className="flex flex-col gap-4 rounded-[12px] border bg-card p-6">
           <p className="text-sm text-muted-foreground">
-            {usd.format(EMAIL_PRICE_MICROS / 1_000_000)} per email sent. No upfront payment. Lead search, AI campaigns,
+            {usd.format(EMAIL_PRICE_MICROS / 1_000_000)} per email sent. Lead search, AI campaigns,
             inbox and analytics are included. One bill at the end of each month.
           </p>
           {bills.map((bill, i) => (
